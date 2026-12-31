@@ -6,7 +6,8 @@ A cross-platform Flutter viewer client for [**TailRemote**](https://github.com/l
 
 | Feature | Status | Details |
 | :--- | :---: | :--- |
-| **Tailscale (`7443`) & Direct LAN/VPN (`7444`) hosts** | Implemented | Saved host profiles, Quick Connect URL parser, OS badges, Wake-on-LAN metadata |
+| **Tailscale (`7443`) & Direct LAN/VPN (`7444`) hosts** | Implemented | Persisted host profiles (`shared_preferences`), Quick Connect URL parser, OS badges, Wake-on-LAN metadata |
+| **Tailscale Peer Auto-Discovery (Seed Host & Cloud API)** | Implemented | Zero-key Seed Host discovery via `GET /api/peers` + `/api/device` probing, plus optional Tailscale Cloud REST API (`GET /api/v2/tailnet/{tailnet}/devices`) with local-only read-only API key |
 | **TailHTTP Signaling & Control API** | Implemented | Full `TailRemoteApiClient` covering `/api/status`, `/api/auth-info`, `/api/auth`, `/api/pair-request`, `/api/pair-result`, `/api/unlock`, `/api/offer`, `/api/sessions/:id/*`, `/api/displays/*`, `/api/clipboard`, `/api/files/upload`, `/api/files/download`, and `/api/update/install` |
 | **Direct Mode Auth & One-Tap Approval** | Implemented | 6-character code entry in parallel with `/api/pair-request` + `/api/pair-result` polling and session cookie persistence |
 | **Remote Lock Screen Unlock** | Implemented | Detects `sessionLocked` and submits `/api/unlock` |

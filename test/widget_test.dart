@@ -1,21 +1,41 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tailremote_flutter/main.dart';
 import 'package:tailremote_flutter/widgets/viewer_toolbar.dart';
 
 void main() {
-  testWidgets('HostsScreen renders saved hosts and connects to Demo Host', (
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('HostsScreen shows empty state, Discovery sheet, and Interactive Demo', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const TailRemoteApp());
+    await tester.pumpAndSettle();
 
     expect(find.text('TailRemote'), findsOneWidget);
     expect(find.text('Quick Connect'), findsOneWidget);
-    expect(find.text('Studio Mac (Demo)'), findsOneWidget);
-    expect(find.text('Workstation PC'), findsOneWidget);
+    expect(find.text('No TailRemote hosts yet'), findsOneWidget);
+
+    // Open Discovery Settings sheet
+    await tester.tap(find.text('Discovery'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tailscale Peer Discovery'), findsOneWidget);
+    expect(find.text('Seed Host Discovery (Zero-Key)'), findsOneWidget);
+    expect(find.text('Tailscale Cloud REST API (Optional)'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
 
     // Connect to the built-in interactive Demo Host
-    await tester.tap(find.text('Studio Mac (Demo)'));
+    await tester.scrollUntilVisible(
+      find.text('Try Demo'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Interactive Demo Host'), findsOneWidget);
+    await tester.tap(find.text('Try Demo'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
 
@@ -55,6 +75,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const TailRemoteApp());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Add Host'));
     await tester.pumpAndSettle();

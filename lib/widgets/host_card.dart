@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models/host_profile.dart';
 import '../theme/app_theme.dart';
 
-/// Spacious host card displaying OS, Tailscale/LAN mode badge, address, and actions.
+/// Spacious host card displaying OS, Tailscale/LAN mode badge, live online &
+/// TailRemote status, discovery source, latency, and actions.
 class HostCard extends StatelessWidget {
   const HostCard({
     super.key,
@@ -11,12 +12,14 @@ class HostCard extends StatelessWidget {
     required this.onConnect,
     required this.onDelete,
     this.onWake,
+    this.onUseAsSeed,
   });
 
   final HostProfile profile;
   final VoidCallback onConnect;
   final VoidCallback onDelete;
   final VoidCallback? onWake;
+  final VoidCallback? onUseAsSeed;
 
   IconData _platformIcon(HostPlatform platform) {
     return switch (platform) {
@@ -27,11 +30,21 @@ class HostCard extends StatelessWidget {
     };
   }
 
+  String? _sourceLabel(HostSource source) {
+    return switch (source) {
+      HostSource.seedPeer => 'Seed Peer',
+      HostSource.tailscaleApi => 'Tailscale API',
+      HostSource.demo => 'Interactive Demo',
+      HostSource.manual => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isTailscale = profile.mode == ConnectionMode.tailscale;
+    final sourceLabel = _sourceLabel(profile.source);
 
     return Card(
       child: InkWell(
@@ -45,19 +58,43 @@ class HostCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: scheme.outline),
-                    ),
-                    child: Icon(
-                      _platformIcon(profile.platform),
-                      size: 22,
-                      color: scheme.primary,
-                    ),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: scheme.outline),
+                        ),
+                        child: Icon(
+                          _platformIcon(profile.platform),
+                          size: 22,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      if (profile.online != null)
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: profile.online!
+                                  ? AppTheme.success
+                                  : scheme.onSurface.withValues(alpha: 0.35),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: theme.cardColor,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -75,10 +112,10 @@ class HostCard extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (profile.isDemo) ...[
+                            if (profile.tailRemoteReady && !profile.isDemo) ...[
                               const SizedBox(width: 8),
-                              _Pill(
-                                label: 'Interactive Demo',
+                              const _Pill(
+                                label: 'TailRemote',
                                 color: AppTheme.success,
                               ),
                             ],
@@ -86,7 +123,10 @@ class HostCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          profile.displayAddress,
+                          profile.tailscaleIp != null &&
+                                  profile.tailscaleIp != profile.normalizedHost
+                              ? '${profile.displayAddress} · ${profile.tailscaleIp}'
+                              : profile.displayAddress,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: scheme.onSurface.withValues(alpha: 0.65),
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -96,39 +136,57 @@ class HostCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  PopupMenuButton<String>(
-                    icon: Icon(
-                      Icons.more_horiz_rounded,
-                      color: scheme.onSurface.withValues(alpha: 0.7),
-                    ),
-                    onSelected: (value) {
-                      if (value == 'wake' && onWake != null) onWake!();
-                      if (value == 'delete') onDelete();
-                    },
-                    itemBuilder: (context) => [
-                      if (profile.macAddress != null && profile.macAddress!.isNotEmpty)
+                  if (!profile.isDemo)
+                    PopupMenuButton<String>(
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        color: scheme.onSurface.withValues(alpha: 0.7),
+                      ),
+                      onSelected: (value) {
+                        if (value == 'seed' && onUseAsSeed != null) {
+                          onUseAsSeed!();
+                        }
+                        if (value == 'wake' && onWake != null) onWake!();
+                        if (value == 'delete') onDelete();
+                      },
+                      itemBuilder: (context) => [
+                        if (isTailscale && onUseAsSeed != null)
+                          const PopupMenuItem(
+                            value: 'seed',
+                            child: Row(
+                              children: [
+                                Icon(Icons.radar_rounded, size: 18),
+                                SizedBox(width: 10),
+                                Text('Use as Seed Host'),
+                              ],
+                            ),
+                          ),
+                        if (profile.macAddress != null &&
+                            profile.macAddress!.isNotEmpty)
+                          const PopupMenuItem(
+                            value: 'wake',
+                            child: Row(
+                              children: [
+                                Icon(Icons.power_settings_new_rounded, size: 18),
+                                SizedBox(width: 10),
+                                Text('Wake-on-LAN'),
+                              ],
+                            ),
+                          ),
                         const PopupMenuItem(
-                          value: 'wake',
+                          value: 'delete',
                           child: Row(
                             children: [
-                              Icon(Icons.power_settings_new_rounded, size: 18),
+                              Icon(Icons.delete_outline_rounded,
+                                  size: 18, color: AppTheme.danger),
                               SizedBox(width: 10),
-                              Text('Wake-on-LAN'),
+                              Text('Remove host',
+                                  style: TextStyle(color: AppTheme.danger)),
                             ],
                           ),
                         ),
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete_outline_rounded, size: 18, color: AppTheme.danger),
-                            SizedBox(width: 10),
-                            Text('Remove host', style: TextStyle(color: AppTheme.danger)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -138,7 +196,9 @@ class HostCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _Pill(
-                    label: isTailscale ? 'Tailscale · 7443' : 'Direct LAN · ${profile.port}',
+                    label: isTailscale
+                        ? 'Tailscale · ${profile.port}'
+                        : 'Direct LAN · ${profile.port}',
                     color: isTailscale ? scheme.primary : AppTheme.warning,
                   ),
                   _Pill(
@@ -146,7 +206,22 @@ class HostCard extends StatelessWidget {
                     color: scheme.onSurface.withValues(alpha: 0.6),
                     subtle: true,
                   ),
-                  if (profile.macAddress != null && profile.macAddress!.isNotEmpty)
+                  if (sourceLabel != null)
+                    _Pill(
+                      label: sourceLabel,
+                      color: profile.isDemo
+                          ? AppTheme.success
+                          : scheme.secondary,
+                      subtle: !profile.isDemo,
+                    ),
+                  if (profile.latencyMs != null)
+                    _Pill(
+                      label: '${profile.latencyMs} ms',
+                      color: AppTheme.success,
+                      subtle: true,
+                    ),
+                  if (profile.macAddress != null &&
+                      profile.macAddress!.isNotEmpty)
                     _Pill(
                       label: 'WoL Ready',
                       color: scheme.secondary,
@@ -158,7 +233,9 @@ class HostCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  if (profile.macAddress != null && profile.macAddress!.isNotEmpty && onWake != null) ...[
+                  if (profile.macAddress != null &&
+                      profile.macAddress!.isNotEmpty &&
+                      onWake != null) ...[
                     OutlinedButton.icon(
                       onPressed: onWake,
                       icon: const Icon(Icons.bolt_rounded, size: 16),
