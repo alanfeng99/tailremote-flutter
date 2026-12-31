@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/host_profile.dart';
+import 'magic_dns_http_client.dart';
 
 class DiscoveryException implements Exception {
   const DiscoveryException(this.message, {this.statusCode});
@@ -41,7 +42,7 @@ class PeerDiscoveryService {
     http.Client? httpClient,
     this.requestTimeout = const Duration(seconds: 6),
     this.probeTimeout = const Duration(milliseconds: 1800),
-  }) : _http = httpClient ?? http.Client();
+  }) : _http = httpClient ?? createMagicDnsHttpClient();
 
   final http.Client _http;
   final Duration requestTimeout;

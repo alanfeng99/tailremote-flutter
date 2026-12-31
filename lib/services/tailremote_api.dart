@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/host_status.dart';
 import '../models/transfer_item.dart';
+import 'magic_dns_http_client.dart';
 
 class TailRemoteApiException implements Exception {
   const TailRemoteApiException({
@@ -56,7 +57,7 @@ class TailRemoteApiClient {
     this.clientId = 'tailremote-flutter-client',
     this.requestTimeout = const Duration(seconds: 8),
   })  : baseUri = _normalizeBaseUri(baseUri),
-        _http = httpClient ?? http.Client();
+        _http = httpClient ?? createMagicDnsHttpClient();
 
   final Uri baseUri;
   final http.Client _http;
