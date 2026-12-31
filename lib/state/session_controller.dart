@@ -127,7 +127,11 @@ class SessionController extends ChangeNotifier {
 
     var step = 'status';
     try {
+      debugPrint('[TailRemote] [status] GET ${profile.baseUri}/api/status');
       final status = await _api.getStatus();
+      debugPrint(
+        '[TailRemote] [status] OK host=${status.name} platform=${status.platform.name} displays=${status.displays.length} codecs=${status.codecs} sameDevice=${status.sameDevice}',
+      );
       _hostStatus = status;
       onStatusLoaded?.call(status);
 
@@ -167,6 +171,9 @@ class SessionController extends ChangeNotifier {
       step = 'webrtc-offer';
       await _negotiateWebRtc();
     } on TailRemoteApiException catch (e) {
+      debugPrint(
+        '[TailRemote] [$step] TailRemoteApiException status=${e.statusCode} code=${e.code} auth=${e.authRequired} msg=${e.message}',
+      );
       if (e.authRequired || e.statusCode == 401) {
         _phase = ConnectionPhase.authRequired;
         _statusMessage = 'Enter the 6-character code or approve on ${profile.name}';
@@ -183,7 +190,8 @@ class SessionController extends ChangeNotifier {
       _phase = ConnectionPhase.error;
       _errorMessage = '[$step] HTTP ${e.statusCode ?? "?"}: ${e.message}';
       _safeNotify();
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[TailRemote] [$step] Exception: $e\n$st');
       _phase = ConnectionPhase.error;
       _errorMessage = '[$step] Unable to reach ${profile.displayAddress}: $e';
       _safeNotify();
@@ -254,6 +262,20 @@ class SessionController extends ChangeNotifier {
     });
   }
 
+  static int _quantizeFrameRate(double refreshRate, {required bool dataSaver}) {
+    if (dataSaver) return 30;
+    if (refreshRate >= 110) return 120;
+    if (refreshRate >= 82) return 90;
+    return 60;
+  }
+
+  static bool _sdpSupportsMain10Hevc(String sdp) {
+    final hasHevc = RegExp(r'a=rtpmap:\d+\s+(?:H265|HEVC)/90000', caseSensitive: false)
+        .hasMatch(sdp);
+    if (!hasHevc) return false;
+    return RegExp(r'profile-id=2\b', caseSensitive: false).hasMatch(sdp);
+  }
+
   Future<void> _negotiateWebRtc() async {
     final display = _activeDisplay;
     if (display == null) return;
@@ -262,12 +284,25 @@ class SessionController extends ChangeNotifier {
         (_prefs.codec == VideoCodecPreference.auto &&
             (_hostStatus?.codecs.contains('H265') ?? true));
 
+    debugPrint(
+      '[TailRemote] [webrtc-offer] creating SDP offer audio=${_prefs.audio} preferHevc=$preferHevc',
+    );
     final offerSdp = await _transport.createOfferSdp(
       audio: _prefs.audio,
       preferHevc: preferHevc,
     );
 
-    final targetFps = _prefs.dataSaver ? 30 : display.refreshRate.round().clamp(30, 120);
+    final targetFps = _quantizeFrameRate(
+      display.refreshRate,
+      dataSaver: _prefs.dataSaver,
+    );
+    final supportsHdr = display.hdr &&
+        !_prefs.dataSaver &&
+        _sdpSupportsMain10Hevc(offerSdp);
+
+    debugPrint(
+      '[TailRemote] [webrtc-offer] POST /api/offer displayID=${display.id} fps=$targetFps hdr=$supportsHdr sdpLen=${offerSdp.length}',
+    );
     final answer = await _api.createOffer(
       sdp: offerSdp,
       displayId: display.id,
@@ -275,7 +310,10 @@ class SessionController extends ChangeNotifier {
       audio: _prefs.audio,
       dataSaver: _prefs.dataSaver,
       codec: _prefs.codec.apiValue,
-      hdr: display.hdr && !_prefs.dataSaver,
+      hdr: supportsHdr,
+    );
+    debugPrint(
+      '[TailRemote] [webrtc-offer] answer received sessionID=${answer.sessionId} sdpLen=${answer.sdp.length}',
     );
     _sessionId = answer.sessionId;
     await _transport.applyAnswerSdp(answer.sdp);

@@ -174,7 +174,7 @@ class _ConnectionOverlayState extends State<ConnectionOverlay> {
                     style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
-                  Text(
+                  SelectableText(
                     c.errorMessage ?? 'Unable to connect to host.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(

@@ -235,6 +235,9 @@ class FlutterWebRtcTransport implements RtcTransport {
 
     pc.onTrack = (RTCTrackEvent event) async {
       if (_closed) return;
+      debugPrint(
+        '[TailRemote] [webrtc] onTrack kind=${event.track.kind} streams=${event.streams.length}',
+      );
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams.first;
         _renderer?.srcObject = _remoteStream;
@@ -245,7 +248,12 @@ class FlutterWebRtcTransport implements RtcTransport {
       }
     };
 
+    pc.onIceConnectionState = (RTCIceConnectionState state) {
+      debugPrint('[TailRemote] [webrtc] iceConnectionState=$state');
+    };
+
     pc.onConnectionState = (RTCPeerConnectionState state) {
+      debugPrint('[TailRemote] [webrtc] connectionState=$state');
       _connected = state == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
       if (_connected) {
         _startStatsPolling();
@@ -263,12 +271,10 @@ class FlutterWebRtcTransport implements RtcTransport {
       );
     }
 
-    final offer = await pc.createOffer(<String, dynamic>{
-      'offerToReceiveVideo': true,
-      'offerToReceiveAudio': audio,
-    });
+    final offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    final sdp = offer.sdp;
+    final localDesc = await pc.getLocalDescription();
+    final sdp = localDesc?.sdp ?? offer.sdp;
     if (sdp == null || sdp.isEmpty) {
       throw StateError('WebRTC createOffer returned empty SDP.');
     }
