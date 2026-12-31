@@ -171,20 +171,54 @@ class WebRtcTransportAdapter implements RtcTransport {
     required bool audio,
     required bool preferHevc,
   }) async {
-    // Minimal RFC 4566 offer shell for signaling checks; replace with
-    // RTCPeerConnection.createOffer() when flutter_webrtc is enabled.
+    // RFC 4566 / WebRTC-compliant offer shell with ICE/DTLS/SCTP attributes for
+    // TailRTC signaling verification; replace with RTCPeerConnection.createOffer()
+    // when flutter_webrtc is enabled for live media decoding.
+    const ufrag = 'trfl';
+    const pwd = 'tailremoteflutterstubpwd01234567';
+    const fp =
+        '00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF';
+    final bundleMids = audio ? '0 1 2' : '0 1';
+    final dataMid = audio ? '2' : '1';
     return [
       'v=0',
-      'o=- 0 2 IN IP4 127.0.0.1',
+      'o=- 42424242 2 IN IP4 127.0.0.1',
       's=-',
       't=0 0',
+      'a=group:BUNDLE $bundleMids',
+      'a=msid-semantic: WMS',
       'm=video 9 UDP/TLS/RTP/SAVPF 96',
       'c=IN IP4 0.0.0.0',
+      'a=rtcp:9 IN IP4 0.0.0.0',
+      'a=ice-ufrag:$ufrag',
+      'a=ice-pwd:$pwd',
+      'a=fingerprint:sha-256 $fp',
+      'a=setup:actpass',
+      'a=mid:0',
       'a=recvonly',
+      'a=rtcp-mux',
       if (preferHevc) 'a=rtpmap:96 H265/90000' else 'a=rtpmap:96 H264/90000',
-      if (audio) 'm=audio 9 UDP/TLS/RTP/SAVPF 111',
-      if (audio) 'a=recvonly',
-      if (audio) 'a=rtpmap:111 opus/48000/2',
+      if (audio) ...[
+        'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+        'c=IN IP4 0.0.0.0',
+        'a=rtcp:9 IN IP4 0.0.0.0',
+        'a=ice-ufrag:$ufrag',
+        'a=ice-pwd:$pwd',
+        'a=fingerprint:sha-256 $fp',
+        'a=setup:actpass',
+        'a=mid:1',
+        'a=recvonly',
+        'a=rtcp-mux',
+        'a=rtpmap:111 opus/48000/2',
+      ],
+      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+      'c=IN IP4 0.0.0.0',
+      'a=ice-ufrag:$ufrag',
+      'a=ice-pwd:$pwd',
+      'a=fingerprint:sha-256 $fp',
+      'a=setup:actpass',
+      'a=mid:$dataMid',
+      'a=sctp-port:5000',
       '',
     ].join('\r\n');
   }

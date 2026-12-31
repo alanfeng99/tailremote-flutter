@@ -8,9 +8,12 @@ import 'package:tailremote_flutter/models/session_stats.dart';
 import 'package:tailremote_flutter/services/tailremote_api.dart';
 
 void main() {
-  test('TailRemoteApiClient parses /api/status and preserves session cookie', () async {
+  test('TailRemoteApiClient sends Origin header, strips trailing slash, and preserves cookie', () async {
     String? seenCookie;
+    String? seenOrigin;
+    Uri? seenStatusUrl;
     final mock = MockClient((request) async {
+      seenOrigin = request.headers['Origin'];
       if (request.url.path == '/api/auth') {
         return http.Response(
           jsonEncode({'ok': true}),
@@ -20,6 +23,7 @@ void main() {
       }
       if (request.url.path == '/api/status') {
         seenCookie = request.headers['Cookie'];
+        seenStatusUrl = request.url;
         return http.Response(
           jsonEncode({
             'name': 'Mac Studio',
@@ -46,13 +50,15 @@ void main() {
     });
 
     final api = TailRemoteApiClient(
-      baseUri: Uri.parse('https://mac-studio.ts.net:7443'),
+      baseUri: Uri.parse('https://mac-studio.ts.net:7443/'),
       httpClient: mock,
     );
 
     await api.authenticateWithCode('AB12CD');
     final status = await api.getStatus();
 
+    expect(seenOrigin, 'https://mac-studio.ts.net:7443');
+    expect(seenStatusUrl.toString(), 'https://mac-studio.ts.net:7443/api/status');
     expect(seenCookie, 'tr_session=abc123');
     expect(status.name, 'Mac Studio');
     expect(status.platform, HostPlatform.macos);

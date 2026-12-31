@@ -51,25 +51,43 @@ class OfferAnswer {
 /// HTTP client implementing TailRemote's `TailHTTP` signaling & control API.
 class TailRemoteApiClient {
   TailRemoteApiClient({
-    required this.baseUri,
+    required Uri baseUri,
     http.Client? httpClient,
     this.clientId = 'tailremote-flutter-client',
-  }) : _http = httpClient ?? http.Client();
+    this.requestTimeout = const Duration(seconds: 8),
+  })  : baseUri = _normalizeBaseUri(baseUri),
+        _http = httpClient ?? http.Client();
 
   final Uri baseUri;
   final http.Client _http;
   final String clientId;
+  final Duration requestTimeout;
   String? _sessionCookie;
 
+  static Uri _normalizeBaseUri(Uri uri) {
+    var host = uri.host;
+    while (host.endsWith('.')) {
+      host = host.substring(0, host.length - 1);
+    }
+    return Uri(
+      scheme: uri.scheme.isEmpty ? 'https' : uri.scheme,
+      host: host,
+      port: uri.hasPort ? uri.port : (uri.scheme == 'http' ? 7444 : 7443),
+    );
+  }
+
   Uri resolve(String path, [Map<String, String>? queryParameters]) {
+    final normalizedPath = path.startsWith('/') ? path : '/$path';
     return baseUri.replace(
-      path: path,
+      path: normalizedPath,
       queryParameters: queryParameters,
     );
   }
 
   Map<String, String> _headers({bool json = false, Map<String, String>? extra}) {
     return {
+      // TailHTTP requires a matching Origin header on mutating API requests (CSRF protection).
+      'Origin': baseUri.origin,
       if (json) 'Content-Type': 'application/json',
       'Cookie': ?_sessionCookie,
       ...?extra,
@@ -95,11 +113,14 @@ class TailRemoteApiClient {
 
     switch (method) {
       case 'GET':
-        response = await _http.get(uri, headers: headers);
+        response = await _http.get(uri, headers: headers).timeout(requestTimeout);
       case 'POST':
-        response = await _http.post(uri, headers: headers, body: encoded);
+        response = await _http
+            .post(uri, headers: headers, body: encoded)
+            .timeout(requestTimeout);
       case 'DELETE':
-        response = await _http.delete(uri, headers: headers);
+        response =
+            await _http.delete(uri, headers: headers).timeout(requestTimeout);
       default:
         throw UnsupportedError('Unsupported HTTP method: $method');
     }
@@ -107,9 +128,12 @@ class TailRemoteApiClient {
     _captureCookie(response);
 
     Map<String, dynamic> data = const {};
-    if (response.body.isNotEmpty) {
+    final responseBody = response.bodyBytes.isEmpty
+        ? ''
+        : utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (responseBody.isNotEmpty) {
       try {
-        final decoded = jsonDecode(response.body);
+        final decoded = jsonDecode(responseBody);
         if (decoded is Map<String, dynamic>) {
           data = decoded;
         }

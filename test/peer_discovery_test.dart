@@ -211,6 +211,94 @@ void main() {
       service.dispose();
     });
 
+    test('discoverFromSeedHost handles trailing slash URL and exact real macOS /api/device + /api/peers payloads', () async {
+      final seenUrls = <String>[];
+      final mock = MockClient((req) async {
+        seenUrls.add(req.url.toString());
+        if (req.url.path == '/api/peers') {
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode([
+                {
+                  'deviceId': '11111111-2222-3333-4444-555555555555',
+                  'canWake': true,
+                  'viewing': false,
+                  'subnet': '192.168.68.0/24',
+                  'networkPath': 'direct',
+                  'latencyMs': 35,
+                  'deviceType': 'laptop',
+                  'mac': '38:F9:D3:25:3B:18',
+                  'url': 'https://athena-macbook-air.tail629bd9.ts.net:7443',
+                  'available': true,
+                  'name': 'Athena的 MacBook Air',
+                  'os': 'macOS',
+                  'id': 'n37bXWWQe911CNTRL',
+                  'lastSeen': '2026-12-31T08:20:00.1Z',
+                  'broadcast': '192.168.68.255',
+                  'dns': 'athena-macbook-air.tail629bd9.ts.net',
+                },
+              ]),
+            ),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.url.path == '/api/device') {
+          final isAlan = req.url.host == 'alanmacbook-pro.tail629bd9.ts.net';
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'deviceType': 'laptop',
+                'lan': [
+                  {
+                    'broadcast': '192.168.68.255',
+                    'mac': isAlan ? '5A:24:D8:9A:EE:75' : '38:F9:D3:25:3B:18',
+                    'subnet': '192.168.68.0/24',
+                    'ip': isAlan ? '192.168.68.105' : '192.168.68.106',
+                  },
+                ],
+                'name': isAlan ? 'Alan的MacBook Pro' : 'Athena的 MacBook Air',
+                'deviceId': '301e7ec4-beb3-4ef8-8dd5-c545fc10b1b0',
+                'viewing': false,
+                'service': 'tailremote',
+              }),
+            ),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final service = PeerDiscoveryService(httpClient: mock);
+      final peers = await service.discoverFromSeedHost(
+        'https://alanmacbook-pro.tail629bd9.ts.net:7443/',
+      );
+
+      expect(
+        seenUrls.contains(
+          'https://alanmacbook-pro.tail629bd9.ts.net:7443/api/peers?refresh=1',
+        ),
+        isTrue,
+      );
+      expect(seenUrls.any((u) => u.contains('//api/')), isFalse);
+      expect(peers, hasLength(2));
+      final alan = peers.firstWhere(
+        (p) => p.address == 'alanmacbook-pro.tail629bd9.ts.net',
+      );
+      final athena = peers.firstWhere(
+        (p) => p.address == 'athena-macbook-air.tail629bd9.ts.net',
+      );
+      expect(alan.name, 'Alan的MacBook Pro');
+      expect(alan.macAddress, '5A:24:D8:9A:EE:75');
+      expect(alan.tailRemoteReady, isTrue);
+      expect(athena.name, 'Athena的 MacBook Air');
+      expect(athena.macAddress, '38:F9:D3:25:3B:18');
+      expect(athena.latencyMs, isNotNull);
+      expect(athena.networkPath, 'direct');
+      service.dispose();
+    });
+
     test('discoverFromTailscaleApi sends Bearer auth and handles 401 cleanly', () async {
       String? authHeader;
       final mock = MockClient((req) async {

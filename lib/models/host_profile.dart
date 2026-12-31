@@ -99,11 +99,20 @@ class HostProfile {
   String get dedupeKey => '$normalizedHost:$port';
 
   /// Canonical base URI for TailRemote's TailHTTP API (7443 for Tailscale, 7444 for Direct).
+  /// Always strips trailing slashes, paths, queries, and trailing MagicDNS dots.
   Uri get baseUri {
     final trimmed = address.trim();
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       final parsed = Uri.parse(trimmed);
-      return parsed.hasPort ? parsed : parsed.replace(port: port);
+      var cleanHost = parsed.host;
+      while (cleanHost.endsWith('.')) {
+        cleanHost = cleanHost.substring(0, cleanHost.length - 1);
+      }
+      return Uri(
+        scheme: parsed.scheme,
+        host: cleanHost,
+        port: parsed.hasPort ? parsed.port : port,
+      );
     }
     final cleanHost = normalizedHost;
     final scheme = useHttps ? 'https' : 'http';

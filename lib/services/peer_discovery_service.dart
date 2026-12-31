@@ -214,8 +214,10 @@ class PeerDiscoveryService {
           .get(baseUri.replace(path: '/api/device'))
           .timeout(probeTimeout);
       stopwatch.stop();
-      if (response.statusCode != 200 || response.body.isEmpty) return null;
-      final decoded = jsonDecode(response.body);
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+      final decoded = jsonDecode(
+        utf8.decode(response.bodyBytes, allowMalformed: true),
+      );
       if (decoded is! Map<String, dynamic>) return null;
       if (decoded['service']?.toString() != 'tailremote') return null;
 
@@ -274,7 +276,9 @@ class PeerDiscoveryService {
       );
     }
 
-    final peers = parseSeedPeersJson(response.body);
+    final peers = parseSeedPeersJson(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
 
     // Probe the seed host itself and online peers for live /api/device metadata.
     final results = <HostProfile>[...peers];
@@ -369,7 +373,9 @@ class PeerDiscoveryService {
       );
     }
 
-    final devices = parseTailscaleDevicesJson(response.body);
+    final devices = parseTailscaleDevicesJson(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
     if (!probeDevices || devices.isEmpty) {
       return devices;
     }
@@ -380,17 +386,17 @@ class PeerDiscoveryService {
     return Future.wait(
       candidates.map((host) async {
         if (host.online == false) return host;
-        final probe = await probeDevice(host.baseUri);
-        if (probe == null || !probe.isTailRemote) return host;
-        return host.copyWith(
-          name: (probe.name?.isNotEmpty == true && host.source != HostSource.manual)
-              ? probe.name
-              : host.name,
-          online: true,
-          tailRemoteReady: true,
-          latencyMs: probe.latencyMs ?? host.latencyMs,
-          macAddress: probe.macAddress ?? host.macAddress,
-        );
+      final probe = await probeDevice(host.baseUri);
+      if (probe == null || !probe.isTailRemote) return host;
+      return host.copyWith(
+        name: (probe.name?.isNotEmpty == true && host.source != HostSource.manual)
+            ? probe.name
+            : host.name,
+        online: true,
+        tailRemoteReady: true,
+        latencyMs: probe.latencyMs ?? host.latencyMs,
+        macAddress: probe.macAddress ?? host.macAddress,
+      );
       }),
     );
   }
