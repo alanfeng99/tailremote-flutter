@@ -8,6 +8,7 @@ import '../models/host_profile.dart';
 import '../models/host_status.dart';
 import '../models/session_stats.dart';
 import '../models/wire_message.dart';
+import 'sdp_optimizer.dart';
 import 'wire_codec.dart';
 
 /// Pluggable WebRTC media & DataChannel transport interface.
@@ -167,6 +168,7 @@ class FlutterWebRtcTransport implements RtcTransport {
   bool _closed = false;
   int _lastRxBytes = 0;
   DateTime? _lastStatsAt;
+  int _statsLogTick = 0;
 
   final _hostMessages = StreamController<HostControlMessage>.broadcast();
   final _statsController = StreamController<SessionStats>.broadcast();
@@ -186,7 +188,7 @@ class FlutterWebRtcTransport implements RtcTransport {
     return RTCVideoView(
       _renderer!,
       objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-      filterQuality: FilterQuality.medium,
+      filterQuality: FilterQuality.high,
     );
   }
 
@@ -272,13 +274,24 @@ class FlutterWebRtcTransport implements RtcTransport {
     }
 
     final offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    final localDesc = await pc.getLocalDescription();
-    final sdp = localDesc?.sdp ?? offer.sdp;
-    if (sdp == null || sdp.isEmpty) {
+    final rawSdp = offer.sdp;
+    if (rawSdp == null || rawSdp.isEmpty) {
       throw StateError('WebRTC createOffer returned empty SDP.');
     }
-    return sdp;
+
+    // Upgrade H.264 profile-level-id to Level 5.2 (0x34) so TailRemote's
+    // capture_fit.h does not downscale to ~480p under default Level 3.1.
+    final optimized = SdpOptimizer.optimizeOffer(rawSdp);
+    try {
+      await pc.setLocalDescription(
+        RTCSessionDescription(optimized.sdp, offer.type),
+      );
+    } catch (_) {
+      // Fallback to unmodified SDP if platform WebRTC rejects level upgrade.
+      await pc.setLocalDescription(offer);
+    }
+    final localDesc = await pc.getLocalDescription();
+    return localDesc?.sdp ?? optimized.sdp;
   }
 
   @override
@@ -344,6 +357,12 @@ class FlutterWebRtcTransport implements RtcTransport {
         _lastStatsAt = now;
 
         if (!_statsController.isClosed) {
+          _statsLogTick++;
+          if (_statsLogTick == 1 || _statsLogTick % 5 == 0) {
+            debugPrint(
+              '[TailRemote] [stats] ${width}x$height @ ${fps.round()}fps · ${bitrateMbps.toStringAsFixed(1)} Mbps · ${rttMs.round()}ms ($codec, lost=$packetsLost)',
+            );
+          }
           _statsController.add(SessionStats(
             fps: fps,
             rttMs: rttMs,

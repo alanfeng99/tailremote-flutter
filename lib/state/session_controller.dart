@@ -11,6 +11,7 @@ import '../models/stream_prefs.dart';
 import '../models/transfer_item.dart';
 import '../models/wire_message.dart';
 import '../services/rtc_transport.dart';
+import '../services/sdp_optimizer.dart';
 import '../services/tailremote_api.dart';
 import '../services/wire_codec.dart';
 
@@ -262,18 +263,18 @@ class SessionController extends ChangeNotifier {
     });
   }
 
-  static int _quantizeFrameRate(double refreshRate, {required bool dataSaver}) {
+  static int _quantizeFrameRate(int desiredFps, double hostRefreshRate, {required bool dataSaver}) {
     if (dataSaver) return 30;
-    if (refreshRate >= 110) return 120;
-    if (refreshRate >= 82) return 90;
-    return 60;
-  }
-
-  static bool _sdpSupportsMain10Hevc(String sdp) {
-    final hasHevc = RegExp(r'a=rtpmap:\d+\s+(?:H265|HEVC)/90000', caseSensitive: false)
-        .hasMatch(sdp);
-    if (!hasHevc) return false;
-    return RegExp(r'profile-id=2\b', caseSensitive: false).hasMatch(sdp);
+    final hostMax = hostRefreshRate >= 110
+        ? 120
+        : hostRefreshRate >= 82
+            ? 90
+            : 60;
+    final clamped = desiredFps.clamp(30, hostMax);
+    if (clamped >= 110) return 120;
+    if (clamped >= 82) return 90;
+    if (clamped >= 45) return 60;
+    return 30;
   }
 
   Future<void> _negotiateWebRtc() async {
@@ -287,29 +288,39 @@ class SessionController extends ChangeNotifier {
     debugPrint(
       '[TailRemote] [webrtc-offer] creating SDP offer audio=${_prefs.audio} preferHevc=$preferHevc',
     );
-    final offerSdp = await _transport.createOfferSdp(
+    final rawOfferSdp = await _transport.createOfferSdp(
       audio: _prefs.audio,
       preferHevc: preferHevc,
     );
+    final analysis = SdpOptimizer.optimizeOffer(rawOfferSdp);
 
     final targetFps = _quantizeFrameRate(
+      _prefs.fps,
       display.refreshRate,
       dataSaver: _prefs.dataSaver,
     );
-    final supportsHdr = display.hdr &&
-        !_prefs.dataSaver &&
-        _sdpSupportsMain10Hevc(offerSdp);
+    final supportsHdr =
+        display.hdr && !_prefs.dataSaver && analysis.supportsMain10Hdr;
+    final hostPortrait = display.pixelHeight > display.pixelWidth;
+    final longCap = _prefs.dataSaver ? 1920 : 3840;
+    final shortCap = _prefs.dataSaver ? 1080 : 2160;
+    final maxWidth = hostPortrait ? shortCap : longCap;
+    final maxHeight = hostPortrait ? longCap : shortCap;
 
     debugPrint(
-      '[TailRemote] [webrtc-offer] POST /api/offer displayID=${display.id} fps=$targetFps hdr=$supportsHdr sdpLen=${offerSdp.length}',
+      '[TailRemote] [webrtc-offer] POST /api/offer displayID=${display.id} fps=$targetFps max=${maxWidth}x$maxHeight hasHevc=${analysis.hasHevc} hdr=$supportsHdr sdpLen=${analysis.sdp.length}',
     );
     final answer = await _api.createOffer(
-      sdp: offerSdp,
+      sdp: analysis.sdp,
       displayId: display.id,
       fps: targetFps,
       audio: _prefs.audio,
       dataSaver: _prefs.dataSaver,
       codec: _prefs.codec.apiValue,
+      preferredCodec: analysis.hasHevc && preferHevc ? 'H265' : null,
+      hevcLevel: analysis.hevcLevel,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
       hdr: supportsHdr,
     );
     debugPrint(
@@ -541,13 +552,13 @@ class SessionController extends ChangeNotifier {
   Future<void> setDataSaver(bool enabled) async {
     if (_prefs.dataSaver == enabled) return;
     final display = _activeDisplay;
-    final fps = enabled ? 30 : (display?.refreshRate.round() ?? 60);
+    final fps = enabled ? 30 : (_prefs.fps == 30 ? 60 : _prefs.fps);
     _prefs = _prefs.copyWith(dataSaver: enabled, fps: fps);
     _safeNotify();
 
     if (profile.isDemo && _transport is DemoRtcTransport && display != null) {
       _transport.updateQualityMode(dataSaver: enabled, display: display);
-      showToast(enabled ? 'Switched to Data Saver (30 fps)' : 'Switched to Maxxing');
+      showToast(enabled ? 'Switched to Data Saver (30 fps)' : 'Switched to Maxxing ($fps fps)');
       return;
     }
 
@@ -560,6 +571,38 @@ class SessionController extends ChangeNotifier {
         );
       } catch (e) {
         showToast('Failed to update stream mode: $e');
+      }
+    }
+  }
+
+  /// Updates target frame rate (`30`, `60`, or `120`) live.
+  Future<void> setTargetFps(int fps) async {
+    final display = _activeDisplay;
+    final quantized = _quantizeFrameRate(
+      fps,
+      display?.refreshRate ?? 120,
+      dataSaver: false,
+    );
+    if (_prefs.fps == quantized && !_prefs.dataSaver) return;
+    _prefs = _prefs.copyWith(fps: quantized, dataSaver: false);
+    _safeNotify();
+
+    if (profile.isDemo && _transport is DemoRtcTransport && display != null) {
+      _transport.updateQualityMode(dataSaver: false, display: display);
+      showToast('Target FPS set to $quantized fps');
+      return;
+    }
+
+    if (_sessionId != null) {
+      try {
+        await _api.updateStream(
+          sessionId: _sessionId!,
+          fps: quantized,
+          dataSaver: false,
+        );
+        showToast('Stream updated to $quantized fps');
+      } catch (e) {
+        showToast('Failed to change FPS: $e');
       }
     }
   }

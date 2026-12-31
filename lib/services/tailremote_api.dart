@@ -234,18 +234,23 @@ class TailRemoteApiClient {
     await _requestJson('POST', '/api/unlock', body: {'password': password});
   }
 
-  /// `POST /api/offer` to negotiate a WebRTC session.
-  Future<OfferAnswer> createOffer({
+  /// Builds the `POST /api/offer` JSON payload matching `HostControllerRoutes.parseOffer`.
+  static Map<String, dynamic> buildOfferPayload({
     required String sdp,
     required String displayId,
     required int fps,
     required bool audio,
     required bool dataSaver,
+    required String clientId,
     String? codec,
+    String? preferredCodec,
+    int? hevcLevel,
+    int? maxWidth,
+    int? maxHeight,
     bool hdr = false,
     bool switchDirection = false,
-  }) async {
-    final payload = <String, dynamic>{
+  }) {
+    return <String, dynamic>{
       'sdp': sdp,
       'displayID': displayId,
       'fps': fps,
@@ -254,9 +259,46 @@ class TailRemoteApiClient {
       'clientId': clientId,
       'dataSaver': dataSaver,
       if (codec != null && codec != 'auto') 'codec': codec,
+      if (preferredCodec != null && preferredCodec.isNotEmpty)
+        'preferredCodec': preferredCodec,
+      if (hevcLevel != null && hevcLevel >= 90) 'hevcLevel': hevcLevel,
+      if (maxWidth != null && maxWidth > 0) 'maxWidth': maxWidth,
+      if (maxHeight != null && maxHeight > 0) 'maxHeight': maxHeight,
       if (hdr && !dataSaver) 'hdr': true,
       if (switchDirection) 'switchDirection': true,
     };
+  }
+
+  /// `POST /api/offer` to negotiate a WebRTC session.
+  Future<OfferAnswer> createOffer({
+    required String sdp,
+    required String displayId,
+    required int fps,
+    required bool audio,
+    required bool dataSaver,
+    String? codec,
+    String? preferredCodec,
+    int? hevcLevel,
+    int? maxWidth,
+    int? maxHeight,
+    bool hdr = false,
+    bool switchDirection = false,
+  }) async {
+    final payload = buildOfferPayload(
+      sdp: sdp,
+      displayId: displayId,
+      fps: fps,
+      audio: audio,
+      dataSaver: dataSaver,
+      clientId: clientId,
+      codec: codec,
+      preferredCodec: preferredCodec,
+      hevcLevel: hevcLevel,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      hdr: hdr,
+      switchDirection: switchDirection,
+    );
     final data = await _requestJson('POST', '/api/offer', body: payload);
     return OfferAnswer(
       sessionId: (data['sessionID'] ?? '').toString(),

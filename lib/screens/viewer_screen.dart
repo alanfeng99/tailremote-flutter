@@ -1,9 +1,11 @@
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/host_profile.dart';
 import '../models/host_status.dart';
+import '../models/stream_prefs.dart';
+import '../services/touch_gesture_controller.dart';
 import '../state/session_controller.dart';
 import '../widgets/connection_overlay.dart';
 import '../widgets/demo_desktop_canvas.dart';
@@ -14,8 +16,10 @@ import '../widgets/touch_controls_overlay.dart';
 import '../widgets/transfer_panel_sheet.dart';
 import '../widgets/viewer_toolbar.dart';
 
-/// Full remote desktop viewer screen with pointer/scroll/keyboard capture,
-/// floating toolbar, Stats HUD, display/stream/transfer sheets, and touch controls.
+/// Full remote desktop viewer screen with mobile-safe Trackpad/Direct touch
+/// gestures (preventing accidental text selection), pinch-to-zoom & pan,
+/// orientation lock, collapsible floating control pill, Stats HUD, and
+/// display/stream/transfer sheets.
 class ViewerScreen extends StatefulWidget {
   const ViewerScreen({
     super.key,
@@ -35,8 +39,19 @@ class ViewerScreen extends StatefulWidget {
 class _ViewerScreenState extends State<ViewerScreen> {
   late final SessionController _controller;
   late final bool _ownsController;
+  late final TouchGestureController _gestures;
   final _focusNode = FocusNode();
+  final _transformController = TransformationController();
+
   bool _touchControlsVisible = false;
+  bool _toolbarCollapsed = false;
+  bool _landscapeLocked = false;
+  double _currentScale = 1.0;
+  double _scaleStartZoom = 1.0;
+  Offset? _lastFocalPoint;
+  int _peakPointersInGesture = 0;
+  bool _movedDuringGesture = false;
+  Offset? _gestureStartLocal;
 
   @override
   void initState() {
@@ -47,11 +62,28 @@ class _ViewerScreenState extends State<ViewerScreen> {
           profile: widget.profile,
           onStatusLoaded: widget.onStatusLoaded,
         );
+    _gestures = TouchGestureController(
+      onMove: (normalized, {dragging = false}) =>
+          _controller.sendPointerMove(normalized, dragging: dragging),
+      onButton: ({required down, required button, normalized}) =>
+          _controller.sendMouseButton(
+            down: down,
+            button: button,
+            normalized: normalized,
+          ),
+      onScroll: ({required dx, required dy}) =>
+          _controller.sendScroll(dx: dx, dy: dy),
+      onHaptic: HapticFeedback.mediumImpact,
+    );
     _controller.connect();
   }
 
   @override
   void dispose() {
+    if (_landscapeLocked) {
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
+    _transformController.dispose();
     _focusNode.dispose();
     if (_ownsController) {
       _controller.dispose();
@@ -61,10 +93,53 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   Offset _normalize(Offset local, Size size) {
     if (size.width <= 0 || size.height <= 0) return const Offset(0.5, 0.5);
+    // Account for current InteractiveViewer zoom/pan matrix so taps hit the exact pixel.
+    final inverse = Matrix4.tryInvert(_transformController.value);
+    final scenePoint =
+        inverse != null ? MatrixUtils.transformPoint(inverse, local) : local;
     return Offset(
-      (local.dx / size.width).clamp(0.0, 1.0),
-      (local.dy / size.height).clamp(0.0, 1.0),
+      (scenePoint.dx / size.width).clamp(0.0, 1.0),
+      (scenePoint.dy / size.height).clamp(0.0, 1.0),
     );
+  }
+
+  void _setZoom(double targetScale, Size viewportSize) {
+    final clamped = targetScale.clamp(1.0, 4.0);
+    if (clamped <= 1.01) {
+      _transformController.value = Matrix4.identity();
+      setState(() => _currentScale = 1.0);
+      return;
+    }
+    final cx = viewportSize.width / 2;
+    final cy = viewportSize.height / 2;
+    final m = Matrix4.identity()
+      ..translateByDouble(cx, cy, 0, 1)
+      ..scaleByDouble(clamped, clamped, 1, 1)
+      ..translateByDouble(-cx, -cy, 0, 1);
+    _transformController.value = m;
+    setState(() => _currentScale = clamped);
+  }
+
+  void _toggleZoom(Size viewportSize) {
+    if (_currentScale > 1.05) {
+      _setZoom(1.0, viewportSize);
+    } else {
+      _setZoom(2.0, viewportSize);
+    }
+  }
+
+  void _toggleOrientation() {
+    setState(() => _landscapeLocked = !_landscapeLocked);
+    if (_landscapeLocked) {
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      _controller.showToast('Locked to Landscape');
+    } else {
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      _controller.showToast('Auto-rotation enabled');
+    }
   }
 
   void _openDisplayPanel() {
@@ -113,12 +188,48 @@ class _ViewerScreenState extends State<ViewerScreen> {
     return KeyEventResult.ignored;
   }
 
+  void _applyPinchAndPan(ScaleUpdateDetails details, Size size) {
+    final nextScale = (_scaleStartZoom * details.scale).clamp(1.0, 4.0);
+    final focal = details.localFocalPoint;
+    final prevFocal = _lastFocalPoint ?? focal;
+    final panDelta = focal - prevFocal;
+    _lastFocalPoint = focal;
+
+    if ((details.scale - 1.0).abs() > 0.04 || _currentScale > 1.05) {
+      final current = _transformController.value.clone();
+      final ratio = nextScale / (_currentScale > 0 ? _currentScale : 1.0);
+      final updated = Matrix4.identity()
+        ..translateByDouble(focal.dx + panDelta.dx, focal.dy + panDelta.dy, 0, 1)
+        ..scaleByDouble(ratio, ratio, 1, 1)
+        ..translateByDouble(-focal.dx, -focal.dy, 0, 1)
+        ..multiply(current);
+
+      if (nextScale <= 1.02) {
+        _transformController.value = Matrix4.identity();
+        setState(() => _currentScale = 1.0);
+      } else {
+        // Clamp translation so canvas never leaves viewport completely
+        final tx = updated.storage[12].clamp(-size.width * (nextScale - 1), 0.0);
+        final ty = updated.storage[13].clamp(-size.height * (nextScale - 1), 0.0);
+        updated.storage[12] = tx;
+        updated.storage[13] = ty;
+        _transformController.value = updated;
+        setState(() => _currentScale = nextScale);
+      }
+    } else {
+      // Two-finger scroll when not pinching
+      _gestures.handleTwoFingerScroll(panDelta);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
         final isConnected = _controller.phase == ConnectionPhase.connected;
+        final touchMode = _controller.prefs.touchMode;
+        final screenSize = MediaQuery.sizeOf(context);
 
         return Scaffold(
           backgroundColor: const Color(0xFF09090B),
@@ -134,40 +245,55 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final size = Size(constraints.maxWidth, constraints.maxHeight);
+                        final videoContent = _controller.videoView ??
+                            DemoDesktopCanvas(controller: _controller);
+
                         return Listener(
+                          // Desktop mouse events pass through natively; touch is handled by GestureDetector below.
                           onPointerHover: (e) {
-                            if (isConnected) {
-                              _controller.sendPointerMove(_normalize(e.localPosition, size));
+                            if (isConnected && e.kind == PointerDeviceKind.mouse) {
+                              final norm = _normalize(e.localPosition, size);
+                              _gestures.syncCursor(norm);
+                              _controller.sendPointerMove(norm);
                             }
                           },
                           onPointerMove: (e) {
-                            if (isConnected) {
+                            if (isConnected && e.kind == PointerDeviceKind.mouse) {
+                              final norm = _normalize(e.localPosition, size);
+                              _gestures.syncCursor(norm);
                               _controller.sendPointerMove(
-                                _normalize(e.localPosition, size),
+                                norm,
                                 dragging: e.buttons != 0,
                               );
                             }
                           },
                           onPointerDown: (e) {
                             _focusNode.requestFocus();
-                            if (!isConnected) return;
+                            if (!isConnected || e.kind != PointerDeviceKind.mouse) {
+                              return;
+                            }
                             final button = (e.buttons & kSecondaryMouseButton) != 0
                                 ? 2
                                 : (e.buttons & kMiddleMouseButton) != 0
                                     ? 1
                                     : 0;
+                            final norm = _normalize(e.localPosition, size);
+                            _gestures.syncCursor(norm);
                             _controller.sendMouseButton(
                               down: true,
                               button: button,
-                              normalized: _normalize(e.localPosition, size),
+                              normalized: norm,
                             );
                           },
                           onPointerUp: (e) {
-                            if (!isConnected) return;
+                            if (!isConnected || e.kind != PointerDeviceKind.mouse) {
+                              return;
+                            }
+                            final norm = _normalize(e.localPosition, size);
                             _controller.sendMouseButton(
                               down: false,
                               button: 0,
-                              normalized: _normalize(e.localPosition, size),
+                              normalized: norm,
                             );
                           },
                           onPointerSignal: (signal) {
@@ -179,30 +305,155 @@ class _ViewerScreenState extends State<ViewerScreen> {
                               );
                             }
                           },
-                          child: InteractiveViewer(
-                            minScale: 1.0,
-                            maxScale: 4.0,
-                            child: _controller.videoView ??
-                                DemoDesktopCanvas(controller: _controller),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (details) {
+                              if (!isConnected) return;
+                              if (details.kind == PointerDeviceKind.mouse) return;
+                              _gestures.handleSingleTap(
+                                mode: touchMode,
+                                normalizedPosition:
+                                    _normalize(details.localPosition, size),
+                              );
+                            },
+                            onLongPressStart: (details) {
+                              if (!isConnected) return;
+                              _gestures.handleLongPressStart(
+                                mode: touchMode,
+                                normalizedPosition:
+                                    _normalize(details.localPosition, size),
+                              );
+                            },
+                            onLongPressMoveUpdate: (details) {
+                              if (!isConnected) return;
+                              _gestures.handleLongPressMoveUpdate(
+                                mode: touchMode,
+                                deltaPixels: details.offsetFromOrigin,
+                                normalizedPosition:
+                                    _normalize(details.localPosition, size),
+                                viewportSize: size,
+                              );
+                            },
+                            onLongPressEnd: (_) {
+                              if (!isConnected) return;
+                              _gestures.handleLongPressEnd();
+                            },
+                            onScaleStart: (details) {
+                              if (!isConnected) return;
+                              _peakPointersInGesture = details.pointerCount;
+                              _movedDuringGesture = false;
+                              _scaleStartZoom = _currentScale;
+                              _lastFocalPoint = details.localFocalPoint;
+                              _gestureStartLocal = details.localFocalPoint;
+                              if (details.pointerCount == 1) {
+                                _gestures.handleSingleDragStart(
+                                  mode: touchMode,
+                                  normalizedPosition:
+                                      _normalize(details.localFocalPoint, size),
+                                );
+                              }
+                            },
+                            onScaleUpdate: (details) {
+                              if (!isConnected) return;
+                              if (details.pointerCount > _peakPointersInGesture) {
+                                _peakPointersInGesture = details.pointerCount;
+                              }
+                              final delta = details.localFocalPoint -
+                                  (_lastFocalPoint ?? details.localFocalPoint);
+                              if ((details.localFocalPoint -
+                                          (_gestureStartLocal ??
+                                              details.localFocalPoint))
+                                      .distance >
+                                  6) {
+                                _movedDuringGesture = true;
+                              }
+
+                              if (details.pointerCount >= 2) {
+                                // Release any accidental single-finger drag before pinch/scroll
+                                _gestures.handleSingleDragEnd();
+                                _applyPinchAndPan(details, size);
+                              } else {
+                                _lastFocalPoint = details.localFocalPoint;
+                                _gestures.handleSingleDragUpdate(
+                                  mode: touchMode,
+                                  deltaPixels: delta,
+                                  normalizedPosition:
+                                      _normalize(details.localFocalPoint, size),
+                                  viewportSize: size,
+                                );
+                              }
+                            },
+                            onScaleEnd: (_) {
+                              if (!isConnected) return;
+                              if (_peakPointersInGesture >= 2 &&
+                                  !_movedDuringGesture) {
+                                _gestures.handleTwoFingerTap(
+                                  mode: touchMode,
+                                  normalizedPosition: _gestureStartLocal != null
+                                      ? _normalize(_gestureStartLocal!, size)
+                                      : null,
+                                );
+                              }
+                              _gestures.handleSingleDragEnd();
+                              _lastFocalPoint = null;
+                              _gestureStartLocal = null;
+                              _peakPointersInGesture = 0;
+                            },
+                            child: ClipRect(
+                              child: Transform(
+                                transform: _transformController.value,
+                                child: SizedBox.expand(child: videoContent),
+                              ),
+                            ),
                           ),
                         );
                       },
                     ),
                   ),
 
-                  // Top floating toolbar
+                  // Collapsible floating control pill
                   if (isConnected)
                     Positioned(
-                      top: 14,
-                      left: 16,
-                      right: 16,
+                      top: 10,
+                      left: 12,
+                      right: 12,
                       child: Center(
                         child: ViewerToolbar(
                           hostName: _controller.profile.name,
                           activeDisplay: _controller.activeDisplay,
                           prefs: _controller.prefs,
+                          collapsed: _toolbarCollapsed,
+                          dragLocked: _gestures.dragLocked,
+                          isZoomed: _currentScale > 1.05,
+                          isLandscapeLocked: _landscapeLocked,
                           touchControlsVisible: _touchControlsVisible,
-                          onTogglePin: _controller.toggleToolbarPinned,
+                          onToggleCollapsed: () => setState(
+                            () => _toolbarCollapsed = !_toolbarCollapsed,
+                          ),
+                          onToggleTouchMode: () {
+                            final next = touchMode == TouchInputMode.trackpad
+                                ? TouchInputMode.direct
+                                : TouchInputMode.trackpad;
+                            _controller.setTouchMode(next);
+                            _controller.showToast(
+                              next == TouchInputMode.trackpad
+                                  ? 'Trackpad mode: drag moves cursor, tap clicks'
+                                  : 'Direct Touch: tap clicks, long-press drags',
+                            );
+                          },
+                          onToggleDragLock: () {
+                            setState(() {
+                              _gestures.setDragLock(!_gestures.dragLocked);
+                            });
+                            HapticFeedback.selectionClick();
+                            _controller.showToast(
+                              _gestures.dragLocked
+                                  ? 'Drag mode ON (select text / move windows)'
+                                  : 'Drag mode OFF',
+                            );
+                          },
+                          onToggleZoom: () => _toggleZoom(screenSize),
+                          onToggleOrientation: _toggleOrientation,
                           onOpenDisplayPanel: _openDisplayPanel,
                           onOpenStreamPanel: _openStreamPanel,
                           onToggleSound: _controller.toggleAudio,
@@ -218,15 +469,15 @@ class _ViewerScreenState extends State<ViewerScreen> {
                   // Live Stats HUD
                   if (isConnected && _controller.prefs.showHud)
                     Positioned(
-                      top: 72,
-                      left: 18,
+                      top: _toolbarCollapsed ? 48 : 66,
+                      left: 14,
                       child: StatsHud(stats: _controller.stats),
                     ),
 
                   // Toast notification pill
                   if (_controller.toastMessage != null)
                     Positioned(
-                      bottom: _touchControlsVisible ? 140 : 24,
+                      bottom: _touchControlsVisible ? 120 : 20,
                       left: 16,
                       right: 16,
                       child: Center(
@@ -272,7 +523,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                       ),
                     ),
 
-                  // Optional touch mouse + special keys bar
+                  // Optional compact keyboard & modifier bar
                   if (isConnected && _touchControlsVisible)
                     Positioned(
                       left: 0,

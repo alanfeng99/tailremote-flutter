@@ -4,8 +4,9 @@ import '../models/host_profile.dart';
 import '../models/stream_prefs.dart';
 import '../state/session_controller.dart';
 
-/// Stream mode (`Maxxing` / `Data Saver`), Stats HUD, keyboard options,
-/// Ctrl+Alt+Del (SAS), and live WebRTC/TailVision diagnostics.
+/// Stream mode (`Maxxing` / `Data Saver`), target FPS (`30 / 60 / 120`),
+/// Stats HUD, touch input mode, keyboard options, Ctrl+Alt+Del (SAS),
+/// and live WebRTC/TailVision telemetry.
 class StreamPanelSheet extends StatelessWidget {
   const StreamPanelSheet({super.key, required this.controller});
 
@@ -36,7 +37,8 @@ class StreamPanelSheet extends StatelessWidget {
                   children: [
                     Text(
                       'Stream & Diagnostics',
-                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+                      style: theme.textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     const Spacer(),
                     IconButton(
@@ -47,8 +49,9 @@ class StreamPanelSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  'Stream Mode',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                  'Stream Quality',
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 10),
                 SegmentedButton<bool>(
@@ -70,24 +73,56 @@ class StreamPanelSheet extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   prefs.dataSaver
-                      ? 'Caps stream to 30 fps and lower bitrate for cellular or weak Wi-Fi.'
-                      : 'Adaptive up to 120 fps hardware HEVC with TailVision quality control.',
+                      ? 'Caps stream to 30 fps / 1080p for cellular or weak Wi-Fi.'
+                      : 'Full high-clarity resolution (up to 4K) with TailVision quality control.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurface.withValues(alpha: 0.68),
                   ),
                 ),
                 const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Text(
+                      'Frame Rate',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const Spacer(),
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 30, label: Text('30')),
+                        ButtonSegment(value: 60, label: Text('60')),
+                        ButtonSegment(value: 120, label: Text('120')),
+                      ],
+                      selected: {prefs.dataSaver ? 30 : prefs.fps},
+                      onSelectionChanged: (set) =>
+                          controller.setTargetFps(set.first),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '60 fps gives the sharpest text on mobile; 120 fps prioritizes ultra-smooth motion.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurface.withValues(alpha: 0.62),
+                  ),
+                ),
+                const SizedBox(height: 14),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Stats HUD'),
-                  subtitle: const Text('Show live FPS, RTT, bitrate, and P2P path overlay'),
+                  subtitle: const Text(
+                    'Show live resolution, FPS, bitrate, and RTT overlay',
+                  ),
                   value: prefs.showHud,
                   onChanged: controller.setShowHud,
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Swap Ctrl / Cmd'),
-                  subtitle: const Text('Remap Control and Command modifiers across OSes'),
+                  subtitle: const Text(
+                    'Remap Control and Command modifiers across OSes',
+                  ),
                   value: prefs.swapCtrlCmd,
                   onChanged: controller.setSwapCtrlCmd,
                 ),
@@ -95,17 +130,25 @@ class StreamPanelSheet extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      'Touch input',
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                      'Touch Mode',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     const Spacer(),
                     SegmentedButton<TouchInputMode>(
                       segments: const [
-                        ButtonSegment(value: TouchInputMode.mouse, label: Text('Trackpad')),
-                        ButtonSegment(value: TouchInputMode.direct, label: Text('Direct')),
+                        ButtonSegment(
+                          value: TouchInputMode.trackpad,
+                          label: Text('Trackpad'),
+                        ),
+                        ButtonSegment(
+                          value: TouchInputMode.direct,
+                          label: Text('Direct'),
+                        ),
                       ],
                       selected: {prefs.touchMode},
-                      onSelectionChanged: (set) => controller.setTouchMode(set.first),
+                      onSelectionChanged: (set) =>
+                          controller.setTouchMode(set.first),
                     ),
                   ],
                 ),
@@ -125,14 +168,22 @@ class StreamPanelSheet extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(
                   'Live Telemetry',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 12),
+                _DiagRow(
+                  label: 'Stream Video',
+                  value: stats.width > 0
+                      ? '${stats.width}×${stats.height} @ ${stats.fps.round()} fps · ${stats.codec}'
+                      : '${stats.fps.round()} fps · ${stats.codec}',
+                ),
                 _DiagRow(label: 'Host Encoder', value: stats.encoderSummary),
                 _DiagRow(label: 'Client Decoder', value: stats.decoderSummary),
                 _DiagRow(
                   label: 'Connection',
-                  value: '${stats.formattedPath} · ${stats.rttMs.toStringAsFixed(1)} ms · ${stats.bitrateMbps.toStringAsFixed(1)} Mbps',
+                  value:
+                      '${stats.formattedPath} · ${stats.rttMs.toStringAsFixed(1)} ms · ${stats.bitrateMbps.toStringAsFixed(1)} Mbps',
                 ),
                 _DiagRow(
                   label: 'Input Wire Frames',

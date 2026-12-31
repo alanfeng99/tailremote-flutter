@@ -9,8 +9,8 @@ enum VideoCodecPreference {
 }
 
 enum TouchInputMode {
-  mouse('Trackpad'),
-  direct('Direct Touch');
+  trackpad('Trackpad'),
+  direct('Direct');
 
   const TouchInputMode(this.label);
   final String label;
@@ -24,14 +24,16 @@ class StreamPrefs {
     this.fps = 60,
     this.codec = VideoCodecPreference.auto,
     this.showHud = false,
-    this.touchMode = TouchInputMode.mouse,
+    this.touchMode = TouchInputMode.trackpad,
     this.swapCtrlCmd = false,
     this.toolbarPinned = false,
   });
 
-  /// `false` = Maxxing (full quality / up to 120fps), `true` = Data Saver (30fps / capped bitrate).
+  /// `false` = Maxxing (full clarity, up to 3840x2160), `true` = Data Saver (30fps / 1080p).
   final bool dataSaver;
   final bool audio;
+
+  /// Target frame rate (`30`, `60`, or `120`). Defaults to `60` for optimal sharpness on mobile.
   final int fps;
   final VideoCodecPreference codec;
   final bool showHud;
@@ -39,7 +41,7 @@ class StreamPrefs {
   final bool swapCtrlCmd;
   final bool toolbarPinned;
 
-  String get modeLabel => dataSaver ? 'Data Saver' : 'Maxxing';
+  String get modeLabel => dataSaver ? 'Data Saver' : 'Maxxing · ${fps}fps';
 
   StreamPrefs copyWith({
     bool? dataSaver,

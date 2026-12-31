@@ -44,11 +44,13 @@ void main() {
     expect(find.text('Studio Display'), findsOneWidget);
     final toolbarMaxxing = find.descendant(
       of: find.byType(ViewerToolbar),
-      matching: find.text('Maxxing'),
+      matching: find.text('Maxxing · 60fps'),
     );
     expect(toolbarMaxxing, findsOneWidget);
 
     // Open Stream & Diagnostics sheet and toggle Stats HUD + Data Saver
+    await tester.ensureVisible(toolbarMaxxing);
+    await tester.pumpAndSettle();
     await tester.tap(toolbarMaxxing);
     await tester.pumpAndSettle();
 

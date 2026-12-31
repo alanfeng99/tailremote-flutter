@@ -47,9 +47,12 @@ class SessionStats {
 
   String get hudLine {
     final parts = <String>[
-      if (fps > 0) '${fps.round()} fps',
-      if (rttMs > 0) '${rttMs.round()} ms',
+      if (width > 0 && height > 0)
+        '$width×$height${fps > 0 ? " @ ${fps.round()} fps" : ""}'
+      else if (fps > 0)
+        '${fps.round()} fps',
       if (bitrateMbps > 0) '${bitrateMbps.toStringAsFixed(1)} Mbps',
+      if (rttMs > 0) '${rttMs.round()} ms',
       if (codec.isNotEmpty) codec,
       if (hdrActive) 'HDR10',
       formattedPath,
