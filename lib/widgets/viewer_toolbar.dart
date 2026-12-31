@@ -22,6 +22,7 @@ class ViewerToolbar extends StatelessWidget {
     required this.dragLocked,
     required this.touchControlsVisible,
     required this.onToggleCollapsed,
+    required this.onToggleMagnifier,
     required this.onToggleTouchControls,
     required this.onOpenToolsSheet,
     required this.onDisconnect,
@@ -34,6 +35,7 @@ class ViewerToolbar extends StatelessWidget {
   final bool dragLocked;
   final bool touchControlsVisible;
   final VoidCallback onToggleCollapsed;
+  final VoidCallback onToggleMagnifier;
   final VoidCallback onToggleTouchControls;
   final VoidCallback onOpenToolsSheet;
   final VoidCallback onDisconnect;
@@ -79,7 +81,7 @@ class ViewerToolbar extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
           _CircleControlButton(
@@ -87,13 +89,13 @@ class ViewerToolbar extends StatelessWidget {
             tooltip: 'Disconnect from $hostName',
             onPressed: onDisconnect,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
               child: _FrostedPill(
                 onTap: onToggleCollapsed,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -108,7 +110,7 @@ class ViewerToolbar extends StatelessWidget {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        dragLocked ? 'Drag Mode · $_statusLabel' : _statusLabel,
+                        dragLocked ? 'Drag · $_statusLabel' : _statusLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -119,7 +121,7 @@ class ViewerToolbar extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     Icon(
                       Icons.keyboard_arrow_up_rounded,
                       size: 16,
@@ -130,14 +132,25 @@ class ViewerToolbar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
+          _CircleControlButton(
+            icon: Icons.zoom_in_rounded,
+            tooltip: prefs.magnifierEnabled
+                ? 'Disable cursor magnifier'
+                : 'Enable cursor magnifier',
+            active: prefs.magnifierEnabled,
+            activeFillColor: const Color(0xBF0284C7),
+            activeBorderColor: const Color(0xCC38BDF8),
+            onPressed: onToggleMagnifier,
+          ),
+          const SizedBox(width: 8),
           _CircleControlButton(
             icon: Icons.keyboard_rounded,
             tooltip: 'Keyboard & shortcuts',
             active: touchControlsVisible,
             onPressed: onToggleTouchControls,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           _CircleControlButton(
             icon: Icons.tune_rounded,
             tooltip: 'Controls, display & stream settings',
@@ -191,12 +204,16 @@ class _CircleControlButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.active = false,
+    this.activeFillColor = const Color(0xCC2563EB),
+    this.activeBorderColor = const Color(0x9993C5FD),
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onPressed;
   final bool active;
+  final Color activeFillColor;
+  final Color activeBorderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -206,24 +223,24 @@ class _CircleControlButton extends StatelessWidget {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
           child: Material(
-            color: active ? const Color(0xCC2563EB) : const Color(0xBD141418),
+            color: active ? activeFillColor : const Color(0xBD141418),
             child: InkWell(
               onTap: onPressed,
               child: Container(
-                width: 42,
-                height: 42,
+                width: 40,
+                height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: active
-                        ? const Color(0x9993C5FD)
+                        ? activeBorderColor
                         : Colors.white.withValues(alpha: 0.14),
                   ),
                 ),
                 child: Icon(
                   icon,
-                  size: 20,
+                  size: 19,
                   color: active ? Colors.white : const Color(0xFFF4F4F6),
                 ),
               ),

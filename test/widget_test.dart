@@ -90,6 +90,21 @@ void main() {
 
     expect(find.byType(ViewerToolbar), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // Quick-toggle the Magnifier Loupe directly from the top toolbar
+    final loupeButton = find.descendant(
+      of: find.byType(ViewerToolbar),
+      matching: find.byIcon(Icons.zoom_in_rounded),
+    );
+    expect(loupeButton, findsOneWidget);
+    await tester.tap(loupeButton);
+    await tester.pump();
+    expect(find.text('Cursor Magnifier OFF'), findsOneWidget);
+
+    await tester.tap(loupeButton);
+    await tester.pump();
+    expect(find.text('Cursor Magnifier ON'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Add Host sheet creates and lists a new host profile', (

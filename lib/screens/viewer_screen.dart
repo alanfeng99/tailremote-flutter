@@ -554,6 +554,17 @@ class _ViewerScreenState extends State<ViewerScreen> {
                         onToggleCollapsed: () => setState(
                           () => _toolbarCollapsed = !_toolbarCollapsed,
                         ),
+                        onToggleMagnifier: () {
+                          HapticFeedback.selectionClick();
+                          final next = !_controller.prefs.magnifierEnabled;
+                          _controller.setMagnifierEnabled(next);
+                          if (!next) {
+                            _loupeHideTimer?.cancel();
+                            if (_loupeActive) {
+                              setState(() => _loupeActive = false);
+                            }
+                          }
+                        },
                         onToggleTouchControls: () => setState(
                           () => _touchControlsVisible = !_touchControlsVisible,
                         ),
