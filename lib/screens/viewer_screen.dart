@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/host_profile.dart';
 import '../models/host_status.dart';
-import '../models/stream_prefs.dart';
 import '../services/touch_gesture_controller.dart';
 import '../state/session_controller.dart';
 import '../widgets/connection_overlay.dart';
@@ -15,6 +14,7 @@ import '../widgets/stream_panel_sheet.dart';
 import '../widgets/touch_controls_overlay.dart';
 import '../widgets/transfer_panel_sheet.dart';
 import '../widgets/viewer_toolbar.dart';
+import '../widgets/viewer_tools_sheet.dart';
 
 /// Full remote desktop viewer screen with mobile-safe Trackpad/Direct touch
 /// gestures (preventing accidental text selection), pinch-to-zoom & pan,
@@ -163,6 +163,35 @@ class _ViewerScreenState extends State<ViewerScreen> {
       context: context,
       isScrollControlled: true,
       builder: (_) => TransferPanelSheet(controller: _controller),
+    );
+  }
+
+  void _openToolsSheet(Size screenSize) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ViewerToolsSheet(
+        controller: _controller,
+        dragLocked: _gestures.dragLocked,
+        isZoomed: _currentScale > 1.05,
+        isLandscapeLocked: _landscapeLocked,
+        onToggleDragLock: () {
+          setState(() {
+            _gestures.setDragLock(!_gestures.dragLocked);
+          });
+          HapticFeedback.selectionClick();
+          _controller.showToast(
+            _gestures.dragLocked
+                ? 'Drag mode ON (select text / move windows)'
+                : 'Drag mode OFF',
+          );
+        },
+        onToggleZoom: () => _toggleZoom(screenSize),
+        onToggleOrientation: _toggleOrientation,
+        onOpenDisplayPanel: _openDisplayPanel,
+        onOpenStreamPanel: _openStreamPanel,
+        onOpenTransferPanel: _openTransferPanel,
+      ),
     );
   }
 
@@ -411,66 +440,35 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     ),
                   ),
 
-                  // Collapsible floating control pill
+                  // Minimalist collapsible floating top bar
                   if (isConnected)
                     Positioned(
-                      top: 10,
-                      left: 12,
-                      right: 12,
-                      child: Center(
-                        child: ViewerToolbar(
-                          hostName: _controller.profile.name,
-                          activeDisplay: _controller.activeDisplay,
-                          prefs: _controller.prefs,
-                          collapsed: _toolbarCollapsed,
-                          dragLocked: _gestures.dragLocked,
-                          isZoomed: _currentScale > 1.05,
-                          isLandscapeLocked: _landscapeLocked,
-                          touchControlsVisible: _touchControlsVisible,
-                          onToggleCollapsed: () => setState(
-                            () => _toolbarCollapsed = !_toolbarCollapsed,
-                          ),
-                          onToggleTouchMode: () {
-                            final next = touchMode == TouchInputMode.trackpad
-                                ? TouchInputMode.direct
-                                : TouchInputMode.trackpad;
-                            _controller.setTouchMode(next);
-                            _controller.showToast(
-                              next == TouchInputMode.trackpad
-                                  ? 'Trackpad mode: drag moves cursor, tap clicks'
-                                  : 'Direct Touch: tap clicks, long-press drags',
-                            );
-                          },
-                          onToggleDragLock: () {
-                            setState(() {
-                              _gestures.setDragLock(!_gestures.dragLocked);
-                            });
-                            HapticFeedback.selectionClick();
-                            _controller.showToast(
-                              _gestures.dragLocked
-                                  ? 'Drag mode ON (select text / move windows)'
-                                  : 'Drag mode OFF',
-                            );
-                          },
-                          onToggleZoom: () => _toggleZoom(screenSize),
-                          onToggleOrientation: _toggleOrientation,
-                          onOpenDisplayPanel: _openDisplayPanel,
-                          onOpenStreamPanel: _openStreamPanel,
-                          onToggleSound: _controller.toggleAudio,
-                          onOpenTransferPanel: _openTransferPanel,
-                          onToggleTouchControls: () => setState(
-                            () => _touchControlsVisible = !_touchControlsVisible,
-                          ),
-                          onDisconnect: () => Navigator.of(context).pop(),
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: ViewerToolbar(
+                        hostName: _controller.profile.name,
+                        stats: _controller.stats,
+                        prefs: _controller.prefs,
+                        collapsed: _toolbarCollapsed,
+                        dragLocked: _gestures.dragLocked,
+                        touchControlsVisible: _touchControlsVisible,
+                        onToggleCollapsed: () => setState(
+                          () => _toolbarCollapsed = !_toolbarCollapsed,
                         ),
+                        onToggleTouchControls: () => setState(
+                          () => _touchControlsVisible = !_touchControlsVisible,
+                        ),
+                        onOpenToolsSheet: () => _openToolsSheet(screenSize),
+                        onDisconnect: () => Navigator.of(context).pop(),
                       ),
                     ),
 
                   // Live Stats HUD
                   if (isConnected && _controller.prefs.showHud)
                     Positioned(
-                      top: _toolbarCollapsed ? 48 : 66,
-                      left: 14,
+                      top: _toolbarCollapsed ? 46 : 68,
+                      left: 16,
                       child: StatsHud(stats: _controller.stats),
                     ),
 

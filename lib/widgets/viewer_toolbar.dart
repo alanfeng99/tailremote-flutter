@@ -1,272 +1,232 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
-import '../models/host_status.dart';
+import '../models/session_stats.dart';
 import '../models/stream_prefs.dart';
+import '../theme/app_theme.dart';
 
-/// Collapsible floating translucent control pill for desktop & mobile viewers.
+/// Minimalist, calm floating top bar designed with generous breathing room
+/// for portrait (~384–412dp) and landscape mobile viewports.
 ///
-/// Collapses into a minimal non-intrusive top handle so it never blocks the
-/// macOS menu bar, and expands smoothly on tap.
+/// Shows at most 3 well-spaced elements:
+/// - Left: Back button + subtle live status pill (tap to collapse chrome)
+/// - Right: Keyboard toggle + Tools/Settings button (all >= 42x42dp tap targets)
 class ViewerToolbar extends StatelessWidget {
   const ViewerToolbar({
     super.key,
     required this.hostName,
-    required this.activeDisplay,
+    required this.stats,
     required this.prefs,
     required this.collapsed,
     required this.dragLocked,
-    required this.isZoomed,
-    required this.isLandscapeLocked,
     required this.touchControlsVisible,
     required this.onToggleCollapsed,
-    required this.onToggleTouchMode,
-    required this.onToggleDragLock,
-    required this.onToggleZoom,
-    required this.onToggleOrientation,
-    required this.onOpenDisplayPanel,
-    required this.onOpenStreamPanel,
-    required this.onToggleSound,
-    required this.onOpenTransferPanel,
     required this.onToggleTouchControls,
+    required this.onOpenToolsSheet,
     required this.onDisconnect,
   });
 
   final String hostName;
-  final DisplayInfo? activeDisplay;
+  final SessionStats stats;
   final StreamPrefs prefs;
   final bool collapsed;
   final bool dragLocked;
-  final bool isZoomed;
-  final bool isLandscapeLocked;
   final bool touchControlsVisible;
   final VoidCallback onToggleCollapsed;
-  final VoidCallback onToggleTouchMode;
-  final VoidCallback onToggleDragLock;
-  final VoidCallback onToggleZoom;
-  final VoidCallback onToggleOrientation;
-  final VoidCallback onOpenDisplayPanel;
-  final VoidCallback onOpenStreamPanel;
-  final VoidCallback onToggleSound;
-  final VoidCallback onOpenTransferPanel;
   final VoidCallback onToggleTouchControls;
+  final VoidCallback onOpenToolsSheet;
   final VoidCallback onDisconnect;
+
+  String get _statusLabel {
+    if (stats.height > 0 && stats.fps > 0) {
+      return '${stats.height}p · ${stats.fps.round()}fps';
+    }
+    return hostName;
+  }
 
   @override
   Widget build(BuildContext context) {
     if (collapsed) {
-      return Material(
-        color: const Color(0xCC141418),
-        borderRadius: BorderRadius.circular(999),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
+      return Center(
+        child: _FrostedPill(
           onTap: onToggleCollapsed,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 24,
-                  height: 3.5,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: const BoxDecoration(
+                  color: AppTheme.success,
+                  shape: BoxShape.circle,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  prefs.touchMode.label,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.78),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 24,
+                height: 3.5,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(99),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       );
     }
 
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 920),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xE6141418),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x55000000),
-            blurRadius: 20,
-            offset: Offset(0, 8),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          _CircleControlButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Disconnect from $hostName',
+            onPressed: onDisconnect,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _FrostedPill(
+                onTap: onToggleCollapsed,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: dragLocked ? AppTheme.warning : AppTheme.success,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        dragLocked ? 'Drag Mode · $_statusLabel' : _statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFF4F4F6),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.keyboard_arrow_up_rounded,
+                      size: 16,
+                      color: Colors.white.withValues(alpha: 0.55),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          _CircleControlButton(
+            icon: Icons.keyboard_rounded,
+            tooltip: 'Keyboard & shortcuts',
+            active: touchControlsVisible,
+            onPressed: onToggleTouchControls,
+          ),
+          const SizedBox(width: 10),
+          _CircleControlButton(
+            icon: Icons.tune_rounded,
+            tooltip: 'Controls, display & stream settings',
+            onPressed: onOpenToolsSheet,
           ),
         ],
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ToolbarButton(
-              icon: Icons.keyboard_arrow_up_rounded,
-              tooltip: 'Hide control bar',
-              onPressed: onToggleCollapsed,
+    );
+  }
+}
+
+class _FrostedPill extends StatelessWidget {
+  const _FrostedPill({
+    required this.child,
+    required this.padding,
+    this.onTap,
+  });
+
+  final Widget child;
+  final EdgeInsets padding;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Material(
+          color: const Color(0xBD141418),
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              child: child,
             ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: prefs.touchMode == TouchInputMode.trackpad
-                  ? Icons.mouse_outlined
-                  : Icons.touch_app_rounded,
-              label: prefs.touchMode.label,
-              active: true,
-              tooltip: 'Switch Trackpad / Direct Touch mode',
-              onPressed: onToggleTouchMode,
-            ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: dragLocked ? Icons.pan_tool_rounded : Icons.pan_tool_outlined,
-              label: 'Drag',
-              active: dragLocked,
-              tooltip: 'Hold left mouse button for selecting text or dragging windows',
-              onPressed: onToggleDragLock,
-            ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: Icons.keyboard_rounded,
-              label: 'Keys',
-              active: touchControlsVisible,
-              tooltip: 'Toggle keyboard & modifier bar',
-              onPressed: onToggleTouchControls,
-            ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: isZoomed ? Icons.fit_screen_rounded : Icons.zoom_in_rounded,
-              label: isZoomed ? 'Fit' : '2×',
-              active: isZoomed,
-              tooltip: isZoomed ? 'Reset zoom to fit' : 'Zoom in 2×',
-              onPressed: onToggleZoom,
-            ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: Icons.screen_rotation_rounded,
-              active: isLandscapeLocked,
-              tooltip: isLandscapeLocked ? 'Unlock orientation' : 'Lock landscape',
-              onPressed: onToggleOrientation,
-            ),
-            Container(
-              width: 1,
-              height: 20,
-              margin: const EdgeInsets.symmetric(horizontal: 6),
-              color: Colors.white.withValues(alpha: 0.14),
-            ),
-            _ToolbarButton(
-              icon: Icons.monitor_rounded,
-              label: activeDisplay?.name ?? 'Display',
-              tooltip: 'Display & resolution',
-              onPressed: onOpenDisplayPanel,
-            ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: Icons.tune_rounded,
-              label: prefs.modeLabel,
-              tooltip: 'Stream quality, FPS & diagnostics',
-              onPressed: onOpenStreamPanel,
-            ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: prefs.audio ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-              active: prefs.audio,
-              tooltip: prefs.audio ? 'Mute audio' : 'Unmute audio',
-              onPressed: onToggleSound,
-            ),
-            const SizedBox(width: 4),
-            _ToolbarButton(
-              icon: Icons.swap_vert_circle_outlined,
-              tooltip: 'Clipboard & file transfers',
-              onPressed: onOpenTransferPanel,
-            ),
-            Container(
-              width: 1,
-              height: 20,
-              margin: const EdgeInsets.symmetric(horizontal: 6),
-              color: Colors.white.withValues(alpha: 0.14),
-            ),
-            _ToolbarButton(
-              icon: Icons.close_rounded,
-              label: 'Leave',
-              tooltip: 'Disconnect from $hostName',
-              destructive: true,
-              onPressed: onDisconnect,
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _ToolbarButton extends StatelessWidget {
-  const _ToolbarButton({
+class _CircleControlButton extends StatelessWidget {
+  const _CircleControlButton({
     required this.icon,
-    this.label,
     required this.tooltip,
     required this.onPressed,
     this.active = false,
-    this.destructive = false,
   });
 
   final IconData icon;
-  final String? label;
   final String tooltip;
   final VoidCallback onPressed;
   final bool active;
-  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
-    final fg = destructive
-        ? const Color(0xFFFCA5A5)
-        : active
-            ? const Color(0xFF93C5FD)
-            : const Color(0xFFE4E4E7);
-
-    final bg = active ? const Color(0x3360A5FA) : Colors.transparent;
-
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onPressed,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: label == null ? 9 : 11,
-              vertical: 8,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 17, color: fg),
-                if (label != null) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    label!,
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                    ),
+      child: ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Material(
+            color: active ? const Color(0xCC2563EB) : const Color(0xBD141418),
+            child: InkWell(
+              onTap: onPressed,
+              child: Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: active
+                        ? const Color(0x9993C5FD)
+                        : Colors.white.withValues(alpha: 0.14),
                   ),
-                ],
-              ],
+                ),
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: active ? Colors.white : const Color(0xFFF4F4F6),
+                ),
+              ),
             ),
           ),
         ),

@@ -22,7 +22,7 @@ class StreamPrefs {
     this.dataSaver = false,
     this.audio = true,
     this.fps = 60,
-    this.codec = VideoCodecPreference.auto,
+    this.codec = VideoCodecPreference.h264,
     this.showHud = false,
     this.touchMode = TouchInputMode.trackpad,
     this.swapCtrlCmd = false,

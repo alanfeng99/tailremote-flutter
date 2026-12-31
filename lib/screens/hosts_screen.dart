@@ -120,13 +120,14 @@ class _HostsScreenState extends State<HostsScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            toolbarHeight: 72,
-            titleSpacing: 20,
+            toolbarHeight: 68,
+            titleSpacing: 16,
             title: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
@@ -134,13 +135,17 @@ class _HostsScreenState extends State<HostsScreen> {
                   child: Icon(
                     Icons.cast_connected_rounded,
                     color: scheme.primary,
-                    size: 20,
+                    size: 19,
                   ),
                 ),
-                const SizedBox(width: 12),
-                const Text(
-                  'TailRemote',
-                  style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                const SizedBox(width: 10),
+                const Flexible(
+                  child: Text(
+                    'TailRemote',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                  ),
                 ),
               ],
             ),
@@ -155,14 +160,19 @@ class _HostsScreenState extends State<HostsScreen> {
                 onPressed: widget.controller.cycleThemeMode,
                 icon: Icon(_themeIcon(widget.controller.themeMode)),
               ),
-              const SizedBox(width: 4),
               Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: FilledButton.icon(
-                  onPressed: _openAddHostSheet,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Add Host'),
-                ),
+                padding: const EdgeInsets.only(right: 12, left: 2),
+                child: MediaQuery.sizeOf(context).width >= 480
+                    ? FilledButton.icon(
+                        onPressed: _openAddHostSheet,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Add Host'),
+                      )
+                    : IconButton.filled(
+                        tooltip: 'Add Host',
+                        onPressed: _openAddHostSheet,
+                        icon: const Icon(Icons.add_rounded, size: 20),
+                      ),
               ),
             ],
           ),
@@ -345,15 +355,15 @@ class _HostsScreenState extends State<HostsScreen> {
                           ),
                         ],
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
                         children: [
                           OutlinedButton.icon(
                             onPressed: _openDiscoverySheet,
                             icon: const Icon(Icons.tune_rounded, size: 16),
                             label: const Text('Discovery'),
                           ),
-                          const SizedBox(width: 10),
                           FilledButton.tonalIcon(
                             onPressed: widget.controller.isDiscovering
                                 ? null

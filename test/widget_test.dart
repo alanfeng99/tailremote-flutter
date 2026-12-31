@@ -41,17 +41,19 @@ void main() {
 
     // Viewer toolbar and demo desktop preview should be visible
     expect(find.text('Interactive TailRemote Session Preview'), findsOneWidget);
-    expect(find.text('Studio Display'), findsOneWidget);
-    final toolbarMaxxing = find.descendant(
-      of: find.byType(ViewerToolbar),
-      matching: find.text('Maxxing · 60fps'),
-    );
-    expect(toolbarMaxxing, findsOneWidget);
+    expect(find.byType(ViewerToolbar), findsOneWidget);
 
-    // Open Stream & Diagnostics sheet and toggle Stats HUD + Data Saver
-    await tester.ensureVisible(toolbarMaxxing);
+    // Open Viewer Controls bottom sheet from the minimalist top bar
+    final toolsButton = find.descendant(
+      of: find.byType(ViewerToolbar),
+      matching: find.byIcon(Icons.tune_rounded),
+    );
+    expect(toolsButton, findsOneWidget);
+    await tester.tap(toolsButton);
     await tester.pumpAndSettle();
-    await tester.tap(toolbarMaxxing);
+
+    expect(find.text('Viewer Controls'), findsOneWidget);
+    await tester.tap(find.text('Stream Quality & Diagnostics'));
     await tester.pumpAndSettle();
 
     expect(find.text('Stream & Diagnostics'), findsOneWidget);
@@ -60,17 +62,34 @@ void main() {
     await tester.tap(find.text('Stats HUD'));
     await tester.pump();
 
-    // Close sheet and confirm toolbar reflects Data Saver mode
+    // Close sheet cleanly
     await tester.tap(find.byIcon(Icons.close_rounded).last);
     await tester.pumpAndSettle();
+  });
 
-    expect(
-      find.descendant(
-        of: find.byType(ViewerToolbar),
-        matching: find.text('Data Saver'),
-      ),
-      findsOneWidget,
+  testWidgets('ViewerToolbar renders cleanly without overflow on 384x832 portrait phone', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(384, 832);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const TailRemoteApp());
+    await tester.pumpAndSettle();
+
+    final tryDemo = find.text('Try Demo');
+    await tester.dragUntilVisible(
+      tryDemo,
+      find.byType(ListView).first,
+      const Offset(0, -200),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(tryDemo);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.byType(ViewerToolbar), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Add Host sheet creates and lists a new host profile', (

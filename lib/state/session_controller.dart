@@ -281,18 +281,21 @@ class SessionController extends ChangeNotifier {
     final display = _activeDisplay;
     if (display == null) return;
 
-    final preferHevc = _prefs.codec == VideoCodecPreference.h265 ||
-        (_prefs.codec == VideoCodecPreference.auto &&
-            (_hostStatus?.codecs.contains('H265') ?? true));
+    // Default to H.264 on Flutter/Android WebRTC where hardware AVC decode is
+    // universally reliable; only request H.265 when explicitly selected.
+    final wantHevc = _prefs.codec == VideoCodecPreference.h265 &&
+        (_hostStatus?.codecs.contains('H265') ?? false);
 
     debugPrint(
-      '[TailRemote] [webrtc-offer] creating SDP offer audio=${_prefs.audio} preferHevc=$preferHevc',
+      '[TailRemote] [webrtc-offer] creating SDP offer audio=${_prefs.audio} codec=${_prefs.codec.apiValue}',
     );
-    final rawOfferSdp = await _transport.createOfferSdp(
+    // Use the exact localDescription SDP returned by the transport without
+    // re-mutating it, so the host answer always matches localDescription.
+    final offerSdp = await _transport.createOfferSdp(
       audio: _prefs.audio,
-      preferHevc: preferHevc,
+      preferHevc: wantHevc,
     );
-    final analysis = SdpOptimizer.optimizeOffer(rawOfferSdp);
+    final analysis = SdpOptimizer.optimizeOffer(offerSdp);
 
     final targetFps = _quantizeFrameRate(
       _prefs.fps,
@@ -300,25 +303,26 @@ class SessionController extends ChangeNotifier {
       dataSaver: _prefs.dataSaver,
     );
     final supportsHdr =
-        display.hdr && !_prefs.dataSaver && analysis.supportsMain10Hdr;
+        wantHevc && display.hdr && !_prefs.dataSaver && analysis.supportsMain10Hdr;
     final hostPortrait = display.pixelHeight > display.pixelWidth;
     final longCap = _prefs.dataSaver ? 1920 : 3840;
     final shortCap = _prefs.dataSaver ? 1080 : 2160;
     final maxWidth = hostPortrait ? shortCap : longCap;
     final maxHeight = hostPortrait ? longCap : shortCap;
 
+    final effectiveCodec = wantHevc && analysis.hasHevc ? 'H265' : 'H264';
     debugPrint(
-      '[TailRemote] [webrtc-offer] POST /api/offer displayID=${display.id} fps=$targetFps max=${maxWidth}x$maxHeight hasHevc=${analysis.hasHevc} hdr=$supportsHdr sdpLen=${analysis.sdp.length}',
+      '[TailRemote] [webrtc-offer] POST /api/offer displayID=${display.id} fps=$targetFps codec=$effectiveCodec max=${maxWidth}x$maxHeight hdr=$supportsHdr sdpLen=${offerSdp.length}',
     );
     final answer = await _api.createOffer(
-      sdp: analysis.sdp,
+      sdp: offerSdp,
       displayId: display.id,
       fps: targetFps,
       audio: _prefs.audio,
       dataSaver: _prefs.dataSaver,
-      codec: _prefs.codec.apiValue,
-      preferredCodec: analysis.hasHevc && preferHevc ? 'H265' : null,
-      hevcLevel: analysis.hevcLevel,
+      codec: effectiveCodec,
+      preferredCodec: effectiveCodec,
+      hevcLevel: effectiveCodec == 'H265' ? analysis.hevcLevel : null,
       maxWidth: maxWidth,
       maxHeight: maxHeight,
       hdr: supportsHdr,

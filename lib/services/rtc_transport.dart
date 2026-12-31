@@ -216,8 +216,10 @@ class FlutterWebRtcTransport implements RtcTransport {
     _inputChannel = inputChannel;
 
     inputChannel.onDataChannelState = (state) {
+      debugPrint('[TailRemote] [webrtc] inputChannel state=$state');
       if (state == RTCDataChannelState.RTCDataChannelOpen) {
         sendControlText('video-ready');
+        sendControlText('request-keyframe');
       }
     };
     inputChannel.onMessage = (message) {
@@ -286,12 +288,17 @@ class FlutterWebRtcTransport implements RtcTransport {
       await pc.setLocalDescription(
         RTCSessionDescription(optimized.sdp, offer.type),
       );
-    } catch (_) {
-      // Fallback to unmodified SDP if platform WebRTC rejects level upgrade.
+      debugPrint('[TailRemote] [webrtc] setLocalDescription(H.264 L5.2 upgraded) OK');
+    } catch (e) {
+      debugPrint('[TailRemote] [webrtc] setLocalDescription upgraded failed ($e), using raw offer');
       await pc.setLocalDescription(offer);
     }
     final localDesc = await pc.getLocalDescription();
-    return localDesc?.sdp ?? optimized.sdp;
+    final finalSdp = localDesc?.sdp ?? offer.sdp;
+    if (finalSdp == null || finalSdp.isEmpty) {
+      throw StateError('WebRTC localDescription SDP is empty.');
+    }
+    return finalSdp;
   }
 
   @override
