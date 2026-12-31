@@ -1,14 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/host_profile.dart';
 import '../models/host_status.dart';
+import '../services/cursor_geometry.dart';
 import '../services/touch_gesture_controller.dart';
 import '../state/session_controller.dart';
 import '../widgets/connection_overlay.dart';
+import '../widgets/cursor_magnifier_loupe.dart';
 import '../widgets/demo_desktop_canvas.dart';
 import '../widgets/display_panel_sheet.dart';
+import '../widgets/remote_cursor_overlay.dart';
 import '../widgets/stats_hud.dart';
 import '../widgets/stream_panel_sheet.dart';
 import '../widgets/touch_controls_overlay.dart';
@@ -46,6 +51,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
   bool _touchControlsVisible = false;
   bool _toolbarCollapsed = false;
   bool _landscapeLocked = false;
+  bool _loupeActive = false;
+  Timer? _loupeHideTimer;
+  Size _lastStageSize = Size.zero;
   double _currentScale = 1.0;
   double _scaleStartZoom = 1.0;
   Offset? _lastFocalPoint;
@@ -63,8 +71,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
           onStatusLoaded: widget.onStatusLoaded,
         );
     _gestures = TouchGestureController(
-      onMove: (normalized, {dragging = false}) =>
-          _controller.sendPointerMove(normalized, dragging: dragging),
+      onMove: (normalized, {dragging = false}) {
+        _controller.sendPointerMove(normalized, dragging: dragging);
+        _autoPanToCursor(normalized);
+      },
       onButton: ({required down, required button, normalized}) =>
           _controller.sendMouseButton(
             down: down,
@@ -80,6 +90,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   @override
   void dispose() {
+    _loupeHideTimer?.cancel();
     if (_landscapeLocked) {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
@@ -91,16 +102,60 @@ class _ViewerScreenState extends State<ViewerScreen> {
     super.dispose();
   }
 
+  double get _videoAspectRatio {
+    final s = _controller.stats;
+    if (s.width > 0 && s.height > 0) return s.width / s.height;
+    final d = _controller.activeDisplay;
+    if (d != null && d.pixelWidth > 0 && d.pixelHeight > 0) {
+      return d.pixelWidth / d.pixelHeight;
+    }
+    return 16.0 / 10.0;
+  }
+
+  Rect _contentRect(Size viewportSize) {
+    if (_controller.videoView == null) {
+      return Rect.fromLTWH(0, 0, viewportSize.width, viewportSize.height);
+    }
+    return CursorGeometry.computeVideoContentRect(viewportSize, _videoAspectRatio);
+  }
+
   Offset _normalize(Offset local, Size size) {
-    if (size.width <= 0 || size.height <= 0) return const Offset(0.5, 0.5);
-    // Account for current InteractiveViewer zoom/pan matrix so taps hit the exact pixel.
-    final inverse = Matrix4.tryInvert(_transformController.value);
-    final scenePoint =
-        inverse != null ? MatrixUtils.transformPoint(inverse, local) : local;
-    return Offset(
-      (scenePoint.dx / size.width).clamp(0.0, 1.0),
-      (scenePoint.dy / size.height).clamp(0.0, 1.0),
+    return CursorGeometry.viewportToNormalized(
+      local,
+      _contentRect(size),
+      _transformController.value,
     );
+  }
+
+  void _showLoupeBriefly({bool linger = false}) {
+    if (!_controller.prefs.magnifierEnabled) return;
+    _loupeHideTimer?.cancel();
+    if (!_loupeActive) {
+      setState(() => _loupeActive = true);
+    }
+    if (linger) {
+      _loupeHideTimer = Timer(const Duration(milliseconds: 1100), () {
+        if (mounted) setState(() => _loupeActive = false);
+      });
+    }
+  }
+
+  void _autoPanToCursor(Offset normalizedCursor) {
+    if (_currentScale <= 1.05 || _lastStageSize.isEmpty) return;
+    final screenPos = CursorGeometry.normalizedToViewport(
+      normalizedCursor,
+      _contentRect(_lastStageSize),
+      _transformController.value,
+    );
+    final adjusted = CursorGeometry.computeAutoPanTransform(
+      cursorScreenPos: screenPos,
+      viewportSize: _lastStageSize,
+      currentTransform: _transformController.value,
+      scale: _currentScale,
+    );
+    if (adjusted != null && mounted) {
+      setState(() => _transformController.value = adjusted);
+    }
   }
 
   void _setZoom(double targetScale, Size viewportSize) {
@@ -274,10 +329,23 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final size = Size(constraints.maxWidth, constraints.maxHeight);
+                        _lastStageSize = size;
+                        final contentRect = _contentRect(size);
                         final videoContent = _controller.videoView ??
                             DemoDesktopCanvas(controller: _controller);
+                        final cursorScreenPos = CursorGeometry.normalizedToViewport(
+                          _controller.cursorPosition,
+                          contentRect,
+                          _transformController.value,
+                        );
+                        final showLoupe = isConnected &&
+                            _controller.prefs.magnifierEnabled &&
+                            (_loupeActive || _gestures.isDragging);
 
-                        return Listener(
+                        return Stack(
+                          children: [
+                            Positioned.fill(
+                              child: Listener(
                           // Desktop mouse events pass through natively; touch is handled by GestureDetector below.
                           onPointerHover: (e) {
                             if (isConnected && e.kind == PointerDeviceKind.mouse) {
@@ -347,6 +415,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                             },
                             onLongPressStart: (details) {
                               if (!isConnected) return;
+                              _showLoupeBriefly();
                               _gestures.handleLongPressStart(
                                 mode: touchMode,
                                 normalizedPosition:
@@ -355,6 +424,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                             },
                             onLongPressMoveUpdate: (details) {
                               if (!isConnected) return;
+                              _showLoupeBriefly();
                               _gestures.handleLongPressMoveUpdate(
                                 mode: touchMode,
                                 deltaPixels: details.offsetFromOrigin,
@@ -366,6 +436,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                             onLongPressEnd: (_) {
                               if (!isConnected) return;
                               _gestures.handleLongPressEnd();
+                              _showLoupeBriefly(linger: true);
                             },
                             onScaleStart: (details) {
                               if (!isConnected) return;
@@ -403,6 +474,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                 _applyPinchAndPan(details, size);
                               } else {
                                 _lastFocalPoint = details.localFocalPoint;
+                                _showLoupeBriefly();
                                 _gestures.handleSingleDragUpdate(
                                   mode: touchMode,
                                   deltaPixels: delta,
@@ -424,6 +496,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                 );
                               }
                               _gestures.handleSingleDragEnd();
+                              if (_movedDuringGesture) {
+                                _showLoupeBriefly(linger: true);
+                              }
                               _lastFocalPoint = null;
                               _gestureStartLocal = null;
                               _peakPointersInGesture = 0;
@@ -435,6 +510,29 @@ class _ViewerScreenState extends State<ViewerScreen> {
                               ),
                             ),
                           ),
+                        ),
+                            ),
+                            if (isConnected && !_controller.cursorEmbedded)
+                              RemoteCursorOverlay(
+                                screenPosition: cursorScreenPos,
+                                cursorSize: _controller.prefs.cursorSize,
+                                isDragging: _gestures.isDragging ||
+                                    _gestures.dragLocked,
+                                clickSequence: _controller.clickSequence,
+                                pingSequence: _controller.pingSequence,
+                              ),
+                            if (showLoupe)
+                              CursorMagnifierLoupe(
+                                normalizedCursor: _controller.cursorPosition,
+                                cursorScreenPos: cursorScreenPos,
+                                viewportSize: size,
+                                contentRect: contentRect,
+                                isDragging: _gestures.isDragging ||
+                                    _gestures.dragLocked,
+                                loupeContent: _controller.loupeVideoView ??
+                                    DemoDesktopCanvas(controller: _controller),
+                              ),
+                          ],
                         );
                       },
                     ),

@@ -24,6 +24,9 @@ abstract class RtcTransport {
   /// Optional native video surface widget when streaming live WebRTC media.
   Widget? buildVideoView();
 
+  /// Optional lightweight video texture widget for the cursor magnifier loupe.
+  Widget? buildLoupeVideoView();
+
   Future<String> createOfferSdp({required bool audio, required bool preferHevc});
   Future<void> applyAnswerSdp(String sdp);
   void sendInputBinary(Uint8List frame, {bool unreliable = false});
@@ -61,6 +64,9 @@ class DemoRtcTransport implements RtcTransport {
 
   @override
   Widget? buildVideoView() => null;
+
+  @override
+  Widget? buildLoupeVideoView() => null;
 
   void updateQualityMode({required bool dataSaver, required DisplayInfo display}) {
     initialDataSaver = dataSaver;
@@ -188,6 +194,18 @@ class FlutterWebRtcTransport implements RtcTransport {
     return RTCVideoView(
       _renderer!,
       objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+      filterQuality: FilterQuality.high,
+    );
+  }
+
+  @override
+  Widget? buildLoupeVideoView() {
+    final renderer = _renderer;
+    if (!_rendererReady || renderer == null) return null;
+    final texId = renderer.textureId;
+    if (texId == null || !renderer.renderVideo) return null;
+    return Texture(
+      textureId: texId,
       filterQuality: FilterQuality.high,
     );
   }

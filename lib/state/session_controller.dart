@@ -61,6 +61,8 @@ class SessionController extends ChangeNotifier {
   Offset _cursorPosition = const Offset(0.5, 0.5);
   int _pointerSeq = 0;
   int _packetsSent = 0;
+  int _clickSequence = 0;
+  int _pingSequence = 0;
   final List<TransferItem> _transfers = [];
   final List<String> _recentInputLog = [];
 
@@ -87,9 +89,12 @@ class SessionController extends ChangeNotifier {
   String get cursorShape => _cursorShape;
   Offset get cursorPosition => _cursorPosition;
   int get packetsSent => _packetsSent;
+  int get clickSequence => _clickSequence;
+  int get pingSequence => _pingSequence;
   List<TransferItem> get transfers => List.unmodifiable(_transfers);
   List<String> get recentInputLog => List.unmodifiable(_recentInputLog);
   Widget? get videoView => _transport.buildVideoView();
+  Widget? get loupeVideoView => _transport.buildLoupeVideoView();
 
   void _safeNotify() {
     if (!_disposed) notifyListeners();
@@ -631,6 +636,23 @@ class SessionController extends ChangeNotifier {
     _safeNotify();
   }
 
+  void setCursorSize(CursorSize size) {
+    _prefs = _prefs.copyWith(cursorSize: size);
+    _pingSequence++;
+    _safeNotify();
+  }
+
+  void setMagnifierEnabled(bool enabled) {
+    _prefs = _prefs.copyWith(magnifierEnabled: enabled);
+    showToast(enabled ? 'Cursor Magnifier ON' : 'Cursor Magnifier OFF');
+    _safeNotify();
+  }
+
+  void locateCursor() {
+    _pingSequence++;
+    _safeNotify();
+  }
+
   void toggleToolbarPinned() {
     _prefs = _prefs.copyWith(toolbarPinned: !_prefs.toolbarPinned);
     _safeNotify();
@@ -685,6 +707,7 @@ class SessionController extends ChangeNotifier {
       seq: _nextSeq(),
     );
     _transport.sendInputBinary(frame);
+    if (down) _clickSequence++;
     final btnName = switch (button) { 0 => 'Left', 1 => 'Middle', 2 => 'Right', _ => 'Btn$button' };
     _recordInput('$btnName ${down ? "down" : "up"} (${(_cursorPosition.dx * 100).round()}%, ${(_cursorPosition.dy * 100).round()}%)');
     _safeNotify();

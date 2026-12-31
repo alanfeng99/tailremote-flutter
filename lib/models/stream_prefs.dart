@@ -16,6 +16,16 @@ enum TouchInputMode {
   final String label;
 }
 
+enum CursorSize {
+  normal('Normal', 1.0),
+  large('Large', 1.35),
+  extraLarge('XL', 1.75);
+
+  const CursorSize(this.label, this.scale);
+  final String label;
+  final double scale;
+}
+
 /// Per-session / per-display viewer preferences mirroring `web/app.js`.
 class StreamPrefs {
   const StreamPrefs({
@@ -25,6 +35,8 @@ class StreamPrefs {
     this.codec = VideoCodecPreference.h264,
     this.showHud = false,
     this.touchMode = TouchInputMode.trackpad,
+    this.cursorSize = CursorSize.large,
+    this.magnifierEnabled = true,
     this.swapCtrlCmd = false,
     this.toolbarPinned = false,
   });
@@ -38,6 +50,8 @@ class StreamPrefs {
   final VideoCodecPreference codec;
   final bool showHud;
   final TouchInputMode touchMode;
+  final CursorSize cursorSize;
+  final bool magnifierEnabled;
   final bool swapCtrlCmd;
   final bool toolbarPinned;
 
@@ -50,6 +64,8 @@ class StreamPrefs {
     VideoCodecPreference? codec,
     bool? showHud,
     TouchInputMode? touchMode,
+    CursorSize? cursorSize,
+    bool? magnifierEnabled,
     bool? swapCtrlCmd,
     bool? toolbarPinned,
   }) {
@@ -60,6 +76,8 @@ class StreamPrefs {
       codec: codec ?? this.codec,
       showHud: showHud ?? this.showHud,
       touchMode: touchMode ?? this.touchMode,
+      cursorSize: cursorSize ?? this.cursorSize,
+      magnifierEnabled: magnifierEnabled ?? this.magnifierEnabled,
       swapCtrlCmd: swapCtrlCmd ?? this.swapCtrlCmd,
       toolbarPinned: toolbarPinned ?? this.toolbarPinned,
     );

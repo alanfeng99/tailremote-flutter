@@ -102,6 +102,21 @@ class ViewerToolsSheet extends StatelessWidget {
                   runSpacing: 10,
                   children: [
                     _QuickTile(
+                      icon: Icons.search_rounded,
+                      label: prefs.magnifierEnabled ? 'Loupe ON' : 'Loupe OFF',
+                      active: prefs.magnifierEnabled,
+                      onTap: () => controller
+                          .setMagnifierEnabled(!prefs.magnifierEnabled),
+                    ),
+                    _QuickTile(
+                      icon: Icons.my_location_rounded,
+                      label: 'Find Cursor',
+                      onTap: () {
+                        controller.locateCursor();
+                        Navigator.of(context).pop();
+                      },
+                    ),
+                    _QuickTile(
                       icon: dragLocked
                           ? Icons.pan_tool_rounded
                           : Icons.pan_tool_outlined,
@@ -139,6 +154,28 @@ class ViewerToolsSheet extends StatelessWidget {
                       label: prefs.audio ? 'Sound ON' : 'Muted',
                       active: prefs.audio,
                       onTap: controller.toggleAudio,
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Text(
+                      'Cursor Size',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const Spacer(),
+                    SegmentedButton<CursorSize>(
+                      segments: const [
+                        ButtonSegment(value: CursorSize.normal, label: Text('1×')),
+                        ButtonSegment(value: CursorSize.large, label: Text('1.4×')),
+                        ButtonSegment(value: CursorSize.extraLarge, label: Text('1.8×')),
+                      ],
+                      selected: {prefs.cursorSize},
+                      onSelectionChanged: (set) =>
+                          controller.setCursorSize(set.first),
                     ),
                   ],
                 ),

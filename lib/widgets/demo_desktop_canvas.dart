@@ -17,13 +17,8 @@ class DemoDesktopCanvas extends StatelessWidget {
     final stats = controller.stats;
     final cursor = controller.cursorPosition;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final height = constraints.maxHeight;
-
-        return Container(
-          decoration: const BoxDecoration(
+    return Container(
+      decoration: const BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -196,27 +191,9 @@ class DemoDesktopCanvas extends StatelessWidget {
                   ),
                 ),
               ),
-              // Local 120fps-style cursor indicator
-              if (!controller.cursorEmbedded)
-                Positioned(
-                  left: (cursor.dx * width).clamp(0.0, width - 20),
-                  top: (cursor.dy * height).clamp(0.0, height - 20),
-                  child: const IgnorePointer(
-                    child: Icon(
-                      Icons.near_me_rounded,
-                      size: 20,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(color: Colors.black87, blurRadius: 4),
-                      ],
-                    ),
-                  ),
-                ),
             ],
           ),
         );
-      },
-    );
   }
 }
 
