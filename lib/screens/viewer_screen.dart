@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../models/host_profile.dart';
+import '../models/host_status.dart';
 import '../state/session_controller.dart';
 import '../widgets/connection_overlay.dart';
 import '../widgets/demo_desktop_canvas.dart';
@@ -20,10 +21,12 @@ class ViewerScreen extends StatefulWidget {
     super.key,
     required this.profile,
     this.controller,
+    this.onStatusLoaded,
   });
 
   final HostProfile profile;
   final SessionController? controller;
+  final ValueChanged<HostStatus>? onStatusLoaded;
 
   @override
   State<ViewerScreen> createState() => _ViewerScreenState();
@@ -39,7 +42,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
   void initState() {
     super.initState();
     _ownsController = widget.controller == null;
-    _controller = widget.controller ?? SessionController(profile: widget.profile);
+    _controller = widget.controller ??
+        SessionController(
+          profile: widget.profile,
+          onStatusLoaded: widget.onStatusLoaded,
+        );
     _controller.connect();
   }
 
@@ -175,7 +182,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
                           child: InteractiveViewer(
                             minScale: 1.0,
                             maxScale: 4.0,
-                            child: DemoDesktopCanvas(controller: _controller),
+                            child: _controller.videoView ??
+                                DemoDesktopCanvas(controller: _controller),
                           ),
                         );
                       },

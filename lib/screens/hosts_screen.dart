@@ -32,9 +32,21 @@ class _HostsScreenState extends State<HostsScreen> {
     widget.controller.markConnected(profile);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ViewerScreen(profile: profile),
+        builder: (_) => ViewerScreen(
+          profile: profile,
+          onStatusLoaded: (status) =>
+              widget.controller.updateHostFromStatus(profile, status),
+        ),
       ),
     );
+  }
+
+  String _formatRelativeTime(DateTime time) {
+    final diff = DateTime.now().difference(time);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
   }
 
   void _handleQuickConnect() {
@@ -103,6 +115,7 @@ class _HostsScreenState extends State<HostsScreen> {
       animation: widget.controller,
       builder: (context, _) {
         final hosts = widget.controller.hosts;
+        final recentHosts = widget.controller.recentHosts;
         final settings = widget.controller.discoverySettings;
 
         return Scaffold(
@@ -204,6 +217,97 @@ class _HostsScreenState extends State<HostsScreen> {
                       ),
                     ),
                   ),
+
+                  if (recentHosts.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.history_rounded,
+                          size: 18,
+                          color: scheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Recent Connections',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 82,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: recentHosts.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, index) {
+                          final recent = recentHosts[index];
+                          return SizedBox(
+                            width: 240,
+                            child: Card(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: () => _openHost(recent),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        recent.pinned
+                                            ? Icons.star_rounded
+                                            : Icons.history_rounded,
+                                        size: 20,
+                                        color: recent.pinned
+                                            ? AppTheme.warning
+                                            : scheme.primary,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              recent.name,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              '${recent.displayAddress} · ${_formatRelativeTime(recent.lastConnectedAt!)}',
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                color: scheme.onSurface
+                                                    .withValues(alpha: 0.65),
+                                                fontSize: 11.5,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+
                   const SizedBox(height: 28),
 
                   // Hosts & Discovery header
@@ -383,6 +487,8 @@ class _HostsScreenState extends State<HostsScreen> {
                               profile: host,
                               onConnect: () => _openHost(host),
                               onDelete: () => widget.controller.removeHost(host.id),
+                              onTogglePin: () =>
+                                  widget.controller.togglePinHost(host),
                               onWake: host.macAddress != null
                                   ? () => _sendWakeOnLan(host)
                                   : null,

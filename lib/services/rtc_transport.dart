@@ -1,20 +1,27 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../models/host_profile.dart';
 import '../models/host_status.dart';
 import '../models/session_stats.dart';
 import '../models/wire_message.dart';
+import 'wire_codec.dart';
 
 /// Pluggable WebRTC media & DataChannel transport interface.
 ///
 /// Implementations wire TailRemote's SDP offer/answer handshake and dual
-/// SCTP DataChannels (`input` reliable + `mouse` unreliable) to either a
-/// native WebRTC stack (`flutter_webrtc`) or the built-in [DemoRtcTransport].
+/// SCTP DataChannels (`input` reliable + `mouse` unreliable) to either native
+/// WebRTC ([FlutterWebRtcTransport]) or the built-in [DemoRtcTransport].
 abstract class RtcTransport {
   Stream<HostControlMessage> get hostMessages;
   Stream<SessionStats> get statsStream;
   bool get isConnected;
+
+  /// Optional native video surface widget when streaming live WebRTC media.
+  Widget? buildVideoView();
 
   Future<String> createOfferSdp({required bool audio, required bool preferHevc});
   Future<void> applyAnswerSdp(String sdp);
@@ -24,11 +31,6 @@ abstract class RtcTransport {
 }
 
 /// Interactive simulated transport for the built-in Demo Host.
-///
-/// Allows immediate exploration and testing of the entire TailRemote viewer
-/// experience (multi-display switching, virtual display creation, Maxxing vs
-/// Data Saver, Stats HUD, binary input packets, clipboard sync, and file queue)
-/// without requiring a live host on the network.
 class DemoRtcTransport implements RtcTransport {
   DemoRtcTransport({
     required this.profile,
@@ -55,6 +57,9 @@ class DemoRtcTransport implements RtcTransport {
 
   @override
   bool get isConnected => _connected;
+
+  @override
+  Widget? buildVideoView() => null;
 
   void updateQualityMode({required bool dataSaver, required DisplayInfo display}) {
     initialDataSaver = dataSaver;
@@ -143,19 +148,28 @@ class DemoRtcTransport implements RtcTransport {
     _connected = false;
     _statsTimer?.cancel();
     _statsTimer = null;
-    await _hostMessages.close();
-    await _statsController.close();
+    if (!_hostMessages.isClosed) await _hostMessages.close();
+    if (!_statsController.isClosed) await _statsController.close();
   }
 }
 
-/// Adapter stub for wiring native WebRTC (`flutter_webrtc`) to live TailRemote hosts.
-///
-/// See `README.md` for exact `flutter_webrtc` integration steps on iOS, Android,
-/// macOS, Windows, Linux, and Web.
-class WebRtcTransportAdapter implements RtcTransport {
+/// Live WebRTC transport backed by `flutter_webrtc` (`RTCPeerConnection`,
+/// dual SCTP DataChannels `input` + `mouse`, and `RTCVideoView`).
+class FlutterWebRtcTransport implements RtcTransport {
+  RTCPeerConnection? _pc;
+  RTCDataChannel? _inputChannel;
+  RTCDataChannel? _mouseChannel;
+  RTCVideoRenderer? _renderer;
+  MediaStream? _remoteStream;
+  Timer? _statsTimer;
+  bool _connected = false;
+  bool _rendererReady = false;
+  bool _closed = false;
+  int _lastRxBytes = 0;
+  DateTime? _lastStatsAt;
+
   final _hostMessages = StreamController<HostControlMessage>.broadcast();
   final _statsController = StreamController<SessionStats>.broadcast();
-  bool _connected = false;
 
   @override
   Stream<HostControlMessage> get hostMessages => _hostMessages.stream;
@@ -167,90 +181,241 @@ class WebRtcTransportAdapter implements RtcTransport {
   bool get isConnected => _connected;
 
   @override
+  Widget? buildVideoView() {
+    if (!_rendererReady || _renderer == null) return null;
+    return RTCVideoView(
+      _renderer!,
+      objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+      filterQuality: FilterQuality.medium,
+    );
+  }
+
+  @override
   Future<String> createOfferSdp({
     required bool audio,
     required bool preferHevc,
   }) async {
-    // RFC 4566 / WebRTC-compliant offer shell with ICE/DTLS/SCTP attributes for
-    // TailRTC signaling verification; replace with RTCPeerConnection.createOffer()
-    // when flutter_webrtc is enabled for live media decoding.
-    const ufrag = 'trfl';
-    const pwd = 'tailremoteflutterstubpwd01234567';
-    const fp =
-        '00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF';
-    final bundleMids = audio ? '0 1 2' : '0 1';
-    final dataMid = audio ? '2' : '1';
-    return [
-      'v=0',
-      'o=- 42424242 2 IN IP4 127.0.0.1',
-      's=-',
-      't=0 0',
-      'a=group:BUNDLE $bundleMids',
-      'a=msid-semantic: WMS',
-      'm=video 9 UDP/TLS/RTP/SAVPF 96',
-      'c=IN IP4 0.0.0.0',
-      'a=rtcp:9 IN IP4 0.0.0.0',
-      'a=ice-ufrag:$ufrag',
-      'a=ice-pwd:$pwd',
-      'a=fingerprint:sha-256 $fp',
-      'a=setup:actpass',
-      'a=mid:0',
-      'a=recvonly',
-      'a=rtcp-mux',
-      if (preferHevc) 'a=rtpmap:96 H265/90000' else 'a=rtpmap:96 H264/90000',
-      if (audio) ...[
-        'm=audio 9 UDP/TLS/RTP/SAVPF 111',
-        'c=IN IP4 0.0.0.0',
-        'a=rtcp:9 IN IP4 0.0.0.0',
-        'a=ice-ufrag:$ufrag',
-        'a=ice-pwd:$pwd',
-        'a=fingerprint:sha-256 $fp',
-        'a=setup:actpass',
-        'a=mid:1',
-        'a=recvonly',
-        'a=rtcp-mux',
-        'a=rtpmap:111 opus/48000/2',
-      ],
-      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
-      'c=IN IP4 0.0.0.0',
-      'a=ice-ufrag:$ufrag',
-      'a=ice-pwd:$pwd',
-      'a=fingerprint:sha-256 $fp',
-      'a=setup:actpass',
-      'a=mid:$dataMid',
-      'a=sctp-port:5000',
-      '',
-    ].join('\r\n');
+    await _disposePeer();
+
+    final renderer = RTCVideoRenderer();
+    await renderer.initialize();
+    _renderer = renderer;
+    _rendererReady = true;
+
+    // TailRemote negotiates direct peer-to-peer UDP over Tailscale / LAN.
+    final pc = await createPeerConnection(<String, dynamic>{
+      'iceServers': <dynamic>[],
+      'sdpSemantics': 'unified-plan',
+    });
+    _pc = pc;
+
+    final inputInit = RTCDataChannelInit()..ordered = true;
+    final inputChannel = await pc.createDataChannel('input', inputInit);
+    _inputChannel = inputChannel;
+
+    inputChannel.onDataChannelState = (state) {
+      if (state == RTCDataChannelState.RTCDataChannelOpen) {
+        sendControlText('video-ready');
+      }
+    };
+    inputChannel.onMessage = (message) {
+      if (_closed) return;
+      if (message.isBinary) {
+        final decoded = WireCodec.decodeHostMessage(message.binary);
+        if (decoded != null && !_hostMessages.isClosed) {
+          _hostMessages.add(decoded);
+        }
+      }
+    };
+
+    final mouseInit = RTCDataChannelInit()
+      ..ordered = false
+      ..maxRetransmits = 0;
+    _mouseChannel = await pc.createDataChannel('mouse', mouseInit);
+
+    pc.onTrack = (RTCTrackEvent event) async {
+      if (_closed) return;
+      if (event.streams.isNotEmpty) {
+        _remoteStream = event.streams.first;
+        _renderer?.srcObject = _remoteStream;
+      } else {
+        _remoteStream ??= await createLocalMediaStream('tailremote-stream');
+        _remoteStream!.addTrack(event.track);
+        _renderer?.srcObject = _remoteStream;
+      }
+    };
+
+    pc.onConnectionState = (RTCPeerConnectionState state) {
+      _connected = state == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+      if (_connected) {
+        _startStatsPolling();
+      }
+    };
+
+    await pc.addTransceiver(
+      kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+      init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
+    );
+    if (audio) {
+      await pc.addTransceiver(
+        kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
+        init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
+      );
+    }
+
+    final offer = await pc.createOffer(<String, dynamic>{
+      'offerToReceiveVideo': true,
+      'offerToReceiveAudio': audio,
+    });
+    await pc.setLocalDescription(offer);
+    final sdp = offer.sdp;
+    if (sdp == null || sdp.isEmpty) {
+      throw StateError('WebRTC createOffer returned empty SDP.');
+    }
+    return sdp;
   }
 
   @override
   Future<void> applyAnswerSdp(String sdp) async {
+    final pc = _pc;
+    if (pc == null) {
+      throw StateError('PeerConnection not initialized.');
+    }
+    await pc.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
     _connected = true;
-    _statsController.add(const SessionStats(
-      fps: 60,
-      rttMs: 14,
-      bitrateMbps: 12.0,
-      codec: 'HEVC',
-      networkPath: 'direct',
-      encoderSummary: 'TailRTC Signaling Active',
-      decoderSummary: 'Attach flutter_webrtc for live video decode',
-    ));
+    _startStatsPolling();
+  }
+
+  void _startStatsPolling() {
+    _statsTimer?.cancel();
+    _statsTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      final pc = _pc;
+      if (_closed || pc == null || _statsController.isClosed) return;
+      try {
+        final reports = await pc.getStats();
+        double fps = 0;
+        double rttMs = 0;
+        int rxBytes = 0;
+        int packetsLost = 0;
+        int framesDecoded = 0;
+        int width = 0;
+        int height = 0;
+        String codec = 'WebRTC';
+
+        for (final r in reports) {
+          final v = r.values;
+          if (r.type == 'inbound-rtp' &&
+              (v['kind'] == 'video' || v['mediaType'] == 'video')) {
+            fps = _toDouble(v['framesPerSecond']);
+            rxBytes = _toInt(v['bytesReceived']);
+            packetsLost = _toInt(v['packetsLost']);
+            framesDecoded = _toInt(v['framesDecoded']);
+            width = _toInt(v['frameWidth']);
+            height = _toInt(v['frameHeight']);
+          } else if (r.type == 'candidate-pair' &&
+              (v['nominated'] == true || v['state'] == 'succeeded')) {
+            final rttSec = _toDouble(v['currentRoundTripTime']);
+            if (rttSec > 0) rttMs = rttSec * 1000.0;
+          } else if (r.type == 'codec') {
+            final mime = (v['mimeType'] ?? '').toString().toUpperCase();
+            if (mime.contains('H265') || mime.contains('HEVC')) {
+              codec = 'HEVC';
+            } else if (mime.contains('H264')) {
+              codec = 'H.264';
+            }
+          }
+        }
+
+        final now = DateTime.now();
+        double bitrateMbps = 0;
+        if (_lastStatsAt != null && rxBytes > _lastRxBytes) {
+          final dt = now.difference(_lastStatsAt!).inMilliseconds / 1000.0;
+          if (dt > 0) {
+            bitrateMbps = ((rxBytes - _lastRxBytes) * 8) / (dt * 1000000.0);
+          }
+        }
+        _lastRxBytes = rxBytes;
+        _lastStatsAt = now;
+
+        if (!_statsController.isClosed) {
+          _statsController.add(SessionStats(
+            fps: fps,
+            rttMs: rttMs,
+            bitrateMbps: bitrateMbps,
+            codec: codec,
+            width: width,
+            height: height,
+            networkPath: 'direct',
+            packetsLost: packetsLost,
+            framesDecoded: framesDecoded,
+            encoderSummary: 'TailRTC $codec',
+            decoderSummary: width > 0
+                ? 'Hardware Decoder · $width×$height'
+                : 'Hardware Decoder',
+          ));
+        }
+      } catch (_) {
+        // Ignore transient getStats errors during teardown.
+      }
+    });
+  }
+
+  static double _toDouble(Object? value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  static int _toInt(Object? value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
   @override
   void sendInputBinary(Uint8List frame, {bool unreliable = false}) {
-    // Forward to RTCDataChannel('input') / RTCDataChannel('mouse').
+    final target = (unreliable &&
+            _mouseChannel?.state == RTCDataChannelState.RTCDataChannelOpen)
+        ? _mouseChannel
+        : _inputChannel;
+    if (target?.state != RTCDataChannelState.RTCDataChannelOpen) return;
+    target!.send(RTCDataChannelMessage.fromBinary(frame));
   }
 
   @override
   void sendControlText(String text) {
-    // Forward control string ('video-ready', 'request-keyframe', 'sas') to 'input' channel.
+    if (_inputChannel?.state != RTCDataChannelState.RTCDataChannelOpen) return;
+    _inputChannel!.send(RTCDataChannelMessage(text));
+  }
+
+  Future<void> _disposePeer() async {
+    _statsTimer?.cancel();
+    _statsTimer = null;
+    _connected = false;
+    _rendererReady = false;
+    try {
+      await _inputChannel?.close();
+    } catch (_) {}
+    try {
+      await _mouseChannel?.close();
+    } catch (_) {}
+    try {
+      await _pc?.close();
+    } catch (_) {}
+    try {
+      _renderer?.srcObject = null;
+      await _renderer?.dispose();
+    } catch (_) {}
+    _inputChannel = null;
+    _mouseChannel = null;
+    _pc = null;
+    _renderer = null;
+    _remoteStream = null;
   }
 
   @override
   Future<void> close() async {
-    _connected = false;
-    await _hostMessages.close();
-    await _statsController.close();
+    _closed = true;
+    await _disposePeer();
+    if (!_hostMessages.isClosed) await _hostMessages.close();
+    if (!_statsController.isClosed) await _statsController.close();
   }
 }

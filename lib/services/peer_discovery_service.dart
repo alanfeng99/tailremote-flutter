@@ -439,13 +439,16 @@ class PeerDiscoveryService {
           tailRemoteReady: peer.tailRemoteReady || current.tailRemoteReady,
           latencyMs: peer.latencyMs ?? current.latencyMs,
           networkPath: peer.networkPath ?? current.networkPath,
+          pinned: current.pinned || peer.pinned,
+          lastConnectedAt: current.lastConnectedAt ?? peer.lastConnectedAt,
         );
       }
     }
 
     final merged = [for (final key in order) byKey[key]!];
     merged.sort((a, b) {
-      // TailRemote-ready online hosts first, then online, then alphabetical.
+      // Pinned/saved favorites first, then TailRemote-ready online, then online, then alphabetical.
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
       final aScore = (a.tailRemoteReady ? 2 : 0) + (a.online == true ? 1 : 0);
       final bScore = (b.tailRemoteReady ? 2 : 0) + (b.online == true ? 1 : 0);
       if (aScore != bScore) return bScore.compareTo(aScore);

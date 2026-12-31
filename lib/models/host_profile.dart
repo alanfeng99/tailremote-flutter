@@ -60,6 +60,7 @@ class HostProfile {
     this.latencyMs,
     this.networkPath,
     this.lastConnectedAt,
+    this.pinned = false,
     this.isDemo = false,
   });
 
@@ -78,6 +79,7 @@ class HostProfile {
   final int? latencyMs;
   final String? networkPath;
   final DateTime? lastConnectedAt;
+  final bool pinned;
   final bool isDemo;
 
   /// Canonical host string without trailing MagicDNS dot.
@@ -138,6 +140,7 @@ class HostProfile {
         'latencyMs': latencyMs,
         'networkPath': networkPath,
         'lastConnectedAt': lastConnectedAt?.toIso8601String(),
+        'pinned': pinned,
         'isDemo': isDemo,
       };
 
@@ -163,6 +166,7 @@ class HostProfile {
       lastConnectedAt: json['lastConnectedAt'] != null
           ? DateTime.tryParse(json['lastConnectedAt'].toString())
           : null,
+      pinned: json['pinned'] == true,
       isDemo: json['isDemo'] == true,
     );
   }
@@ -183,6 +187,7 @@ class HostProfile {
     int? latencyMs,
     String? networkPath,
     DateTime? lastConnectedAt,
+    bool? pinned,
     bool? isDemo,
   }) {
     return HostProfile(
@@ -201,6 +206,7 @@ class HostProfile {
       latencyMs: latencyMs ?? this.latencyMs,
       networkPath: networkPath ?? this.networkPath,
       lastConnectedAt: lastConnectedAt ?? this.lastConnectedAt,
+      pinned: pinned ?? this.pinned,
       isDemo: isDemo ?? this.isDemo,
     );
   }

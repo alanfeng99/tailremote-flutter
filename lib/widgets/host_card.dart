@@ -11,6 +11,7 @@ class HostCard extends StatelessWidget {
     required this.profile,
     required this.onConnect,
     required this.onDelete,
+    this.onTogglePin,
     this.onWake,
     this.onUseAsSeed,
   });
@@ -18,6 +19,7 @@ class HostCard extends StatelessWidget {
   final HostProfile profile;
   final VoidCallback onConnect;
   final VoidCallback onDelete;
+  final VoidCallback? onTogglePin;
   final VoidCallback? onWake;
   final VoidCallback? onUseAsSeed;
 
@@ -136,6 +138,19 @@ class HostCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (!profile.isDemo && onTogglePin != null)
+                    IconButton(
+                      tooltip: profile.pinned ? 'Unpin host' : 'Save & pin host',
+                      onPressed: onTogglePin,
+                      icon: Icon(
+                        profile.pinned
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
+                        color: profile.pinned
+                            ? AppTheme.warning
+                            : scheme.onSurface.withValues(alpha: 0.55),
+                      ),
+                    ),
                   if (!profile.isDemo)
                     PopupMenuButton<String>(
                       icon: Icon(

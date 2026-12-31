@@ -30,15 +30,17 @@ class SessionController extends ChangeNotifier {
     required this.profile,
     TailRemoteApiClient? apiClient,
     RtcTransport? transport,
+    this.onStatusLoaded,
   })  : _api = apiClient ?? TailRemoteApiClient(baseUri: profile.baseUri),
         _transport = transport ??
             (profile.isDemo
                 ? DemoRtcTransport(profile: profile)
-                : WebRtcTransportAdapter());
+                : FlutterWebRtcTransport());
 
   final HostProfile profile;
   final TailRemoteApiClient _api;
   final RtcTransport _transport;
+  final ValueChanged<HostStatus>? onStatusLoaded;
 
   ConnectionPhase _phase = ConnectionPhase.idle;
   HostStatus? _hostStatus;
@@ -86,6 +88,7 @@ class SessionController extends ChangeNotifier {
   int get packetsSent => _packetsSent;
   List<TransferItem> get transfers => List.unmodifiable(_transfers);
   List<String> get recentInputLog => List.unmodifiable(_recentInputLog);
+  Widget? get videoView => _transport.buildVideoView();
 
   void _safeNotify() {
     if (!_disposed) notifyListeners();
@@ -122,9 +125,11 @@ class SessionController extends ChangeNotifier {
       return;
     }
 
+    var step = 'status';
     try {
       final status = await _api.getStatus();
       _hostStatus = status;
+      onStatusLoaded?.call(status);
 
       if (status.sessionLocked) {
         _phase = ConnectionPhase.sessionLocked;
@@ -159,6 +164,7 @@ class SessionController extends ChangeNotifier {
         orElse: () => status.displays.first,
       );
 
+      step = 'webrtc-offer';
       await _negotiateWebRtc();
     } on TailRemoteApiException catch (e) {
       if (e.authRequired || e.statusCode == 401) {
@@ -175,11 +181,11 @@ class SessionController extends ChangeNotifier {
         return;
       }
       _phase = ConnectionPhase.error;
-      _errorMessage = e.message;
+      _errorMessage = '[$step] HTTP ${e.statusCode ?? "?"}: ${e.message}';
       _safeNotify();
     } catch (e) {
       _phase = ConnectionPhase.error;
-      _errorMessage = 'Unable to reach ${profile.displayAddress}: $e';
+      _errorMessage = '[$step] Unable to reach ${profile.displayAddress}: $e';
       _safeNotify();
     }
   }

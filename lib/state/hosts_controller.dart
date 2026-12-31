@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/discovery_settings.dart';
 import '../models/host_profile.dart';
+import '../models/host_status.dart';
 import '../services/host_storage.dart';
 import '../services/peer_discovery_service.dart';
 
@@ -37,6 +38,17 @@ class HostsController extends ChangeNotifier {
   /// Merged, deduplicated real hosts (manual saved + discovered peers).
   List<HostProfile> get hosts =>
       PeerDiscoveryService.mergeHostLists(_savedHosts, _discoveredPeers);
+
+  /// Recently connected hosts sorted most-recent-first for one-tap reconnect.
+  List<HostProfile> get recentHosts {
+    final list = hosts.where((h) => h.lastConnectedAt != null).toList();
+    list.sort((a, b) => b.lastConnectedAt!.compareTo(a.lastConnectedAt!));
+    return list;
+  }
+
+  /// Pinned/favorite hosts.
+  List<HostProfile> get pinnedHosts =>
+      hosts.where((h) => h.pinned).toList();
 
   List<HostProfile> get savedHosts => List.unmodifiable(_savedHosts);
   List<HostProfile> get discoveredPeers => List.unmodifiable(_discoveredPeers);
@@ -122,8 +134,43 @@ class HostsController extends ChangeNotifier {
 
   Future<void> markConnected(HostProfile profile) async {
     if (profile.isDemo) return;
-    final updated = profile.copyWith(lastConnectedAt: DateTime.now());
+    final existing = hosts
+        .where((h) => h.id == profile.id || h.dedupeKey == profile.dedupeKey)
+        .firstOrNull;
+    final updated = (existing ?? profile).copyWith(
+      lastConnectedAt: DateTime.now(),
+    );
     await saveHost(updated);
+  }
+
+  Future<void> updateHostFromStatus(
+    HostProfile profile,
+    HostStatus status,
+  ) async {
+    if (profile.isDemo) return;
+    final existing = hosts
+        .where((h) => h.id == profile.id || h.dedupeKey == profile.dedupeKey)
+        .firstOrNull;
+    final base = existing ?? profile;
+    final updated = base.copyWith(
+      name: status.name.isNotEmpty ? status.name : base.name,
+      platform: status.platform != HostPlatform.unknown
+          ? status.platform
+          : base.platform,
+      online: true,
+      tailRemoteReady: true,
+      lastConnectedAt: DateTime.now(),
+    );
+    await saveHost(updated);
+  }
+
+  Future<void> togglePinHost(HostProfile profile) async {
+    if (profile.isDemo) return;
+    final existing = hosts
+        .where((h) => h.id == profile.id || h.dedupeKey == profile.dedupeKey)
+        .firstOrNull;
+    final base = existing ?? profile;
+    await saveHost(base.copyWith(pinned: !base.pinned));
   }
 
   Future<void> updateDiscoverySettings(DiscoverySettings settings) async {

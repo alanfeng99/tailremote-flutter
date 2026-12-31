@@ -428,8 +428,30 @@ void main() {
         isFalse,
       );
 
+      // Verify Recent Connections & Pinning persist across restarts
+      final quickHost = controller2.parseQuickConnect(
+        'https://alanmacbook-pro.tail629bd9.ts.net:7443/',
+      );
+      await controller2.markConnected(quickHost);
+      await controller2.togglePinHost(quickHost);
+
+      final controller3 = HostsController(
+        storage: HostStorage(preferences: prefs),
+        autoLoad: false,
+      );
+      await controller3.initialize();
+
+      expect(controller3.recentHosts, hasLength(1));
+      expect(
+        controller3.recentHosts.first.address,
+        'alanmacbook-pro.tail629bd9.ts.net',
+      );
+      expect(controller3.pinnedHosts, hasLength(1));
+      expect(controller3.hosts.first.pinned, isTrue);
+
       controller1.dispose();
       controller2.dispose();
+      controller3.dispose();
     });
   });
 }
