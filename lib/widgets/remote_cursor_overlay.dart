@@ -13,6 +13,7 @@ class RemoteCursorOverlay extends StatefulWidget {
     required this.isDragging,
     required this.clickSequence,
     required this.pingSequence,
+    this.showHalo = true,
   });
 
   final Offset screenPosition;
@@ -20,6 +21,7 @@ class RemoteCursorOverlay extends StatefulWidget {
   final bool isDragging;
   final int clickSequence;
   final int pingSequence;
+  final bool showHalo;
 
   @override
   State<RemoteCursorOverlay> createState() => _RemoteCursorOverlayState();
@@ -41,8 +43,9 @@ class _RemoteCursorOverlayState extends State<RemoteCursorOverlay>
       vsync: this,
       duration: const Duration(milliseconds: 680),
     );
-    // Subtle locate pulse on initial connect so the owner spots the cursor immediately.
-    _pingCtrl.forward(from: 0);
+    if (widget.showHalo) {
+      _pingCtrl.forward(from: 0);
+    }
   }
 
   @override
@@ -103,31 +106,34 @@ class _RemoteCursorOverlayState extends State<RemoteCursorOverlay>
                         painter: _SonarRingPainter(
                           progress: _clickCtrl.value,
                           color: ringColor,
-                          maxRadius: 24 * scale,
+                          maxRadius: (widget.showHalo ? 22 : 12) * scale,
+                          opacityScale: widget.showHalo ? 0.85 : 0.45,
                         ),
                       ),
                     ),
-                  // Persistent subtle high-contrast halo ring around cursor tip
-                  Positioned(
-                    left: 44 - (12 * scale),
-                    top: 44 - (12 * scale),
-                    child: Container(
-                      width: 24 * scale,
-                      height: 24 * scale,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: ringColor.withValues(
-                          alpha: widget.isDragging ? 0.24 : 0.14,
-                        ),
-                        border: Border.all(
+                  // Persistent halo ring only shown when magnifier/highlight is enabled
+                  if (widget.showHalo)
+                    Positioned(
+                      left: 44 - (12 * scale),
+                      top: 44 - (12 * scale),
+                      child: Container(
+                        key: const ValueKey('cursor-halo-ring'),
+                        width: 24 * scale,
+                        height: 24 * scale,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
                           color: ringColor.withValues(
-                            alpha: widget.isDragging ? 0.95 : 0.72,
+                            alpha: widget.isDragging ? 0.24 : 0.14,
                           ),
-                          width: widget.isDragging ? 2.2 : 1.5,
+                          border: Border.all(
+                            color: ringColor.withValues(
+                              alpha: widget.isDragging ? 0.95 : 0.72,
+                            ),
+                            width: widget.isDragging ? 2.2 : 1.5,
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   // Crisp vector arrow whose tip sits exactly at (44, 44)
                   Positioned(
                     left: 44,
@@ -201,18 +207,20 @@ class _SonarRingPainter extends CustomPainter {
     required this.progress,
     required this.color,
     required this.maxRadius,
+    this.opacityScale = 0.85,
   });
 
   final double progress;
   final Color color;
   final double maxRadius;
+  final double opacityScale;
 
   @override
   void paint(Canvas canvas, Size size) {
     final radius = 6.0 + (maxRadius - 6.0) * Curves.easeOut.transform(progress);
     final opacity = (1.0 - progress).clamp(0.0, 1.0);
     final paint = Paint()
-      ..color = color.withValues(alpha: opacity * 0.85)
+      ..color = color.withValues(alpha: opacity * opacityScale)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4 * (1.0 - progress * 0.4);
     canvas.drawCircle(Offset(size.width / 2, size.height / 2), radius, paint);

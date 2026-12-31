@@ -97,13 +97,17 @@ void main() {
       matching: find.byIcon(Icons.zoom_in_rounded),
     );
     expect(loupeButton, findsOneWidget);
+    expect(find.byKey(const ValueKey('cursor-halo-ring')), findsOneWidget);
+
     await tester.tap(loupeButton);
     await tester.pump();
     expect(find.text('Cursor Magnifier OFF'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cursor-halo-ring')), findsNothing);
 
     await tester.tap(loupeButton);
     await tester.pump();
     expect(find.text('Cursor Magnifier ON'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cursor-halo-ring')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

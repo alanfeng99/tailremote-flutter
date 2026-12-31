@@ -520,6 +520,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                     _gestures.dragLocked,
                                 clickSequence: _controller.clickSequence,
                                 pingSequence: _controller.pingSequence,
+                                showHalo: _controller.prefs.magnifierEnabled,
                               ),
                             if (showLoupe)
                               CursorMagnifierLoupe(
